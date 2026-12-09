@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/session";
 import { getCurrentAnniversaryYear } from "@/lib/leave";
+import { anchorSelect, resolveAnchor } from "@/lib/cycle";
 import { logAudit } from "@/lib/leave-actions";
 
 const schema = z.object({
@@ -26,11 +27,11 @@ export async function POST(req: Request) {
 
   const target = await prisma.user.findUnique({
     where: { id: userId },
-    select: { hireDate: true },
+    select: anchorSelect,
   });
   if (!target) return NextResponse.json({ error: "目標員工不存在" }, { status: 404 });
 
-  const year = getCurrentAnniversaryYear(target.hireDate);
+  const year = getCurrentAnniversaryYear(resolveAnchor(target));
   if (!year) {
     return NextResponse.json(
       { error: "該員工目前無特休年度可調整（尚未滿 6 個月）" },

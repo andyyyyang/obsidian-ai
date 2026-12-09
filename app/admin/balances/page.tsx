@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { getBalance } from "@/lib/balance";
+import { getBalances } from "@/lib/balance";
 import { GlassCard } from "@/components/glass-card";
 import { TrendingUp, AlertTriangle, PieChart } from "lucide-react";
 import { UsersIcon } from "@/components/icons/glass-icons";
@@ -20,53 +20,71 @@ export default async function AdminBalancesPage() {
     },
   });
 
-  // 預撈所有可能的 admin / manager 名字，給調整紀錄顯示用
-  const admins = await prisma.user.findMany({
-    where: { role: { in: ["ADMIN", "MANAGER"] } },
-    select: { id: true, name: true },
-  });
+  // 預撈所有可能的 admin / manager 名字，給調整紀錄顯示用；餘額與調整歷史各只打一次 DB
+  const ids = users.map((u) => u.id);
+  const [admins, balances] = await Promise.all([
+    prisma.user.findMany({
+      where: { role: { in: ["ADMIN", "MANAGER"] } },
+      select: { id: true, name: true },
+    }),
+    getBalances(ids),
+  ]);
   const adminNameMap = new Map(admins.map((a) => [a.id, a.name]));
 
+  const yearStarts = Array.from(
+    new Set(
+      Array.from(balances.values())
+        .map((b) => b.year?.start.getTime())
+        .filter((t): t is number => t !== undefined),
+    ),
+  ).map((t) => new Date(t));
+  const allAdjustments =
+    yearStarts.length > 0
+      ? await prisma.balanceAdjustment.findMany({
+          where: { userId: { in: ids }, anniversaryYearStart: { in: yearStarts } },
+          orderBy: { createdAt: "desc" },
+        })
+      : [];
+
   // 聚合每個 user 的 balance + 本年度 adjustment 詳細清單
-  const rows: BalanceRow[] = await Promise.all(
-    users.map(async (u) => {
-      const balance = await getBalance(u.id);
-      const adjustments = balance.year
-        ? await prisma.balanceAdjustment.findMany({
-            where: { userId: u.id, anniversaryYearStart: balance.year.start },
-            orderBy: { createdAt: "desc" },
-          })
-        : [];
-      return {
-        id: u.id,
-        employeeNo: u.employeeNo,
-        name: u.name,
-        department: u.department,
-        hireDate: u.hireDate.toISOString(),
-        balance: {
-          year: balance.year
-            ? {
-                start: balance.year.start.toISOString(),
-                end: balance.year.end.toISOString(),
-              }
-            : null,
-          entitlement: balance.entitlement,
-          adjustments: balance.adjustments,
-          used: balance.used,
-          pending: balance.pending,
-          remaining: balance.remaining,
-          annualLeaveEnabled: balance.annualLeaveEnabled,
-        },
-        adjustmentHistory: adjustments.map((a) => ({
-          id: a.id,
-          days: a.days,
-          reason: a.reason,
-          createdAt: a.createdAt.toISOString(),
-          createdByName: adminNameMap.get(a.createdBy) ?? "—",
-        })),
-      };
-    }),
-  );
+  const rows: BalanceRow[] = users.map((u) => {
+    const balance = balances.get(u.id)!;
+    const adjustments = balance.year
+      ? allAdjustments.filter(
+          (a) =>
+            a.userId === u.id &&
+            a.anniversaryYearStart.getTime() === balance.year!.start.getTime(),
+        )
+      : [];
+    return {
+      id: u.id,
+      employeeNo: u.employeeNo,
+      name: u.name,
+      department: u.department,
+      hireDate: u.hireDate.toISOString(),
+      balance: {
+        year: balance.year
+          ? {
+              start: balance.year.start.toISOString(),
+              end: balance.year.end.toISOString(),
+            }
+          : null,
+        entitlement: balance.entitlement,
+        adjustments: balance.adjustments,
+        used: balance.used,
+        pending: balance.pending,
+        remaining: balance.remaining,
+        annualLeaveEnabled: balance.annualLeaveEnabled,
+      },
+      adjustmentHistory: adjustments.map((a) => ({
+        id: a.id,
+        days: a.days,
+        reason: a.reason,
+        createdAt: a.createdAt.toISOString(),
+        createdByName: adminNameMap.get(a.createdBy) ?? "—",
+      })),
+    };
+  });
 
   // 收集所有部門做為篩選選項
   const departments = Array.from(

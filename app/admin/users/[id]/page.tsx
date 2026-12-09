@@ -1,13 +1,16 @@
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 import { format } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { decryptPII } from "@/lib/crypto";
 import { getBalance } from "@/lib/balance";
+import { resolveAnchor } from "@/lib/cycle";
 import { logAudit } from "@/lib/leave-actions";
 import { getSession } from "@/lib/session";
 import { GlassCard } from "@/components/glass-card";
 import { PageHeader } from "@/components/page-header";
 import { EditUserForm } from "./edit-form";
+import { CycleAnchorCard } from "./cycle-anchor-card";
 
 export const dynamic = "force-dynamic";
 
@@ -34,8 +37,16 @@ export default async function AdminUserDetail({ params }: { params: Promise<{ id
   if (!user) notFound();
 
   if (session.userId) {
-    await logAudit(session.userId, "PII_VIEWED", "User", id);
+    const actorId = session.userId;
+    // 稽核紀錄在回應送出後才寫，不阻塞頁面渲染
+    after(() => logAudit(actorId, "PII_VIEWED", "User", id));
   }
+  // 未手動覆寫時，系統推算的起算日（給 HR 對照）
+  const autoAnchor = resolveAnchor({
+    hireDate: user.hireDate,
+    cycleAnchorDate: null,
+    employmentPeriods: periods,
+  });
   const nationalId = decryptPII(user.profile?.nationalIdEncrypted) ?? "";
   const bankAccount = decryptPII(user.profile?.bankAccountEncrypted) ?? "";
 
@@ -61,6 +72,13 @@ export default async function AdminUserDetail({ params }: { params: Promise<{ id
           </p>
         </GlassCard>
       )}
+
+      <CycleAnchorCard
+        userId={user.id}
+        autoAnchor={format(autoAnchor, "yyyy-MM-dd")}
+        override={user.cycleAnchorDate ? format(user.cycleAnchorDate, "yyyy-MM-dd") : null}
+        annualLeaveEnabled={user.annualLeaveEnabled}
+      />
 
       <EditUserForm
         managers={managers}

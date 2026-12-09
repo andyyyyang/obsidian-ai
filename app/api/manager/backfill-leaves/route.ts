@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/session";
 import { logAudit, parseDateInput } from "@/lib/leave-actions";
 import { countLeaveDays, getCurrentAnniversaryYear } from "@/lib/leave";
-import { effectiveHireDate } from "@/lib/service";
+import { anchorSelect, resolveAnchor } from "@/lib/cycle";
 import { getBalance } from "@/lib/balance";
 
 const schema = z.object({
@@ -38,13 +38,10 @@ export async function POST(req: Request) {
     select: {
       id: true,
       name: true,
-      hireDate: true,
       managerId: true,
       active: true,
       annualLeaveEnabled: true,
-      employmentPeriods: {
-        select: { type: true, startDate: true, endDate: true, countsTowardSeniority: true },
-      },
+      ...anchorSelect,
     },
   });
   if (!target) return NextResponse.json({ error: "員工不存在" }, { status: 404 });
@@ -76,7 +73,7 @@ export async function POST(req: Request) {
   const days = countLeaveDays(start, end, isHalfDay);
 
   // 必須在同一週年度內
-  const targetEffective = effectiveHireDate(target.hireDate, target.employmentPeriods);
+  const targetEffective = resolveAnchor(target);
   const startYear = getCurrentAnniversaryYear(targetEffective, start);
   const endYear = getCurrentAnniversaryYear(targetEffective, end);
   if (!startYear || !endYear) {

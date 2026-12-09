@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { LeaveStatus, type HalfDayPeriod } from "@prisma/client";
 import { isAfter, isBefore, startOfDay } from "date-fns";
 import { countLeaveDays, getCurrentAnniversaryYear } from "@/lib/leave";
-import { effectiveHireDate } from "@/lib/service";
+import { anchorSelect, resolveAnchor } from "@/lib/cycle";
 import { getBalance } from "@/lib/balance";
 
 export type CreateLeaveInput = {
@@ -55,20 +55,14 @@ export async function validateLeaveRequest(
   // 取得使用者到職日，計算本年度週年期
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: {
-      hireDate: true,
-      annualLeaveEnabled: true,
-      employmentPeriods: {
-        select: { type: true, startDate: true, endDate: true, countsTowardSeniority: true },
-      },
-    },
+    select: { annualLeaveEnabled: true, ...anchorSelect },
   });
   if (!user) return { ok: false, error: "查無使用者" };
   if (!user.annualLeaveEnabled) {
     return { ok: false, error: "您目前的職位不享有特休，無法申請。如需開通請聯絡 HR。" };
   }
 
-  const effective = effectiveHireDate(user.hireDate, user.employmentPeriods);
+  const effective = resolveAnchor(user);
   const startYear = getCurrentAnniversaryYear(effective, start);
   const endYear = getCurrentAnniversaryYear(effective, end);
   if (!startYear || !endYear) {
