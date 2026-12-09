@@ -1,29 +1,59 @@
 "use client";
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { useOutsideClick } from "@/lib/hooks/use-outside-click";
 
 /**
- * Popover — 錨點旁絕對定位的小浮窗（如下拉編輯框）
+ * Popover — 錨定在觸發元素旁的浮層（下拉選單、小型編輯框）
  *
- * 用法：
- *   const [open, setOpen] = useState(false);
- *   <Popover
- *     open={open}
- *     onClose={() => setOpen(false)}
- *     trigger={<button>開啟</button>}
- *   >
- *     ...浮窗內容
- *   </Popover>
+ * 浮層經 portal 掛到 body、用 position:fixed 依觸發元素的實際位置定位：
+ * 不會被祖先的 overflow:hidden 裁掉，也不受祖先 backdrop-filter / transform
+ * 形成的 containing block 影響（全站的 glass 卡片都有 backdrop-filter）。
  *
- * 設計決策：
- * - 預設 anchor 下方對齊左邊（下拉編輯 pattern）
- * - 自動 outside-click 關閉
- * - Esc 關閉
- * - 不處理 collision detection（Radix 才會做；需要時再升級）
+ * 定位規則（computePlacement）：
+ * - 水平依 align 對齊觸發元素，並夾在視窗內
+ * - 垂直優先放下方；下方放不下就選空間較大的一側
+ * - 高度不夠時限制 max-height，內容在浮層內捲動
+ * - 視窗縮放、任何祖先捲動、內容尺寸改變時重新計算
  */
 
 type PopoverAlign = "start" | "center" | "end";
+
+const GAP = 4; // 與觸發元素的距離
+const PAD = 8; // 與視窗邊緣的最小距離
+const MIN_HEIGHT = 120;
+
+type Placement = {
+  left: number;
+  top?: number;
+  bottom?: number;
+  maxHeight: number;
+};
+
+export function computePlacement(args: {
+  anchor: DOMRect;
+  panelWidth: number;
+  panelHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  align: PopoverAlign;
+}): Placement {
+  const { anchor, panelWidth, panelHeight, viewportWidth, viewportHeight, align } = args;
+
+  let left =
+    align === "end" ? anchor.right - panelWidth : align === "center" ? anchor.left + anchor.width / 2 - panelWidth / 2 : anchor.left;
+  left = Math.max(PAD, Math.min(left, viewportWidth - PAD - panelWidth));
+
+  const below = viewportHeight - anchor.bottom - GAP - PAD;
+  const above = anchor.top - GAP - PAD;
+  const placeBelow = panelHeight <= below || below >= above;
+  const space = Math.max(MIN_HEIGHT, placeBelow ? below : above);
+
+  return placeBelow
+    ? { left, top: anchor.bottom + GAP, maxHeight: space }
+    : { left, bottom: viewportHeight - anchor.top + GAP, maxHeight: space };
+}
 
 export function Popover({
   open,
@@ -40,11 +70,18 @@ export function Popover({
   children: React.ReactNode;
   align?: PopoverAlign;
   className?: string;
-  /** CSS width value (e.g. "15rem", "100%") */
+  /** CSS width（例如 "15rem"）；視窗太窄時自動縮到不超出畫面 */
   width?: string;
 }) {
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  useOutsideClick(containerRef, onClose, open);
+  const anchorRef = React.useRef<HTMLDivElement>(null);
+  const panelRef = React.useRef<HTMLDivElement>(null);
+  const [placement, setPlacement] = React.useState<Placement | null>(null);
+
+  // 只有開啟時才掛 portal，避免 SSR 碰到 document
+  const [mounted, setMounted] = React.useState(false);
+  React.useEffect(() => setMounted(true), []);
+
+  useOutsideClick([anchorRef, panelRef], onClose, open);
 
   React.useEffect(() => {
     if (!open) return;
@@ -55,64 +92,78 @@ export function Popover({
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  // 動態把 popover 的最大高度綁到「觸發點下方還剩的視窗空間」—
-  // 選項列表太長時 (e.g. 員工 ⋯ 選單) 就能在 popover 內部滾動，
-  // 而不會往下滑出螢幕變成卡住點不到。觸發點下方不夠的話，
-  // flip 到觸發點上方展開。
-  const [style, setStyle] = React.useState<React.CSSProperties>({ width });
-  const [flipUp, setFlipUp] = React.useState(false);
+  const update = React.useCallback(() => {
+    const anchor = anchorRef.current;
+    const panel = panelRef.current;
+    if (!anchor || !panel) return;
+    // 量「不受 max-height 限制」的自然高度，才能判斷放不放得下
+    const prev = panel.style.maxHeight;
+    panel.style.maxHeight = "none";
+    const panelHeight = panel.scrollHeight;
+    panel.style.maxHeight = prev;
+    const next = computePlacement({
+      anchor: anchor.getBoundingClientRect(),
+      panelWidth: panel.offsetWidth,
+      panelHeight,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      align,
+    });
+    // 位置沒變就不更新，避免 ResizeObserver ↔ setState 互相觸發
+    setPlacement((prev) =>
+      prev && prev.left === next.left && prev.top === next.top && prev.bottom === next.bottom && prev.maxHeight === next.maxHeight
+        ? prev
+        : next,
+    );
+  }, [align]);
 
-  React.useEffect(() => {
-    if (!open || !containerRef.current) return;
-
-    const MARGIN = 16;
-    const MIN = 180; // 最小 panel 高度，比這小就 scroll
-    const FLIP_THRESHOLD = 240; // 下方剩 < 這個數就考慮翻上
-
-    function update() {
-      const rect = containerRef.current!.getBoundingClientRect();
-      const below = window.innerHeight - rect.bottom - MARGIN;
-      const above = rect.top - MARGIN;
-      const useUp = below < FLIP_THRESHOLD && above > below;
-      const avail = Math.max(MIN, useUp ? above : below);
-      setFlipUp(useUp);
-      setStyle({ width, maxHeight: `${avail}px` });
+  React.useLayoutEffect(() => {
+    if (!open || !mounted) {
+      setPlacement(null);
+      return;
     }
-
     update();
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
+    const ro = new ResizeObserver(update);
+    if (panelRef.current) ro.observe(panelRef.current);
     return () => {
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
+      ro.disconnect();
     };
-  }, [open, width]);
-
-  const alignClass = {
-    start: "left-0",
-    center: "left-1/2 -translate-x-1/2",
-    end: "right-0",
-  }[align];
-
-  const verticalClass = flipUp ? "bottom-full mb-1" : "top-full mt-1";
+  }, [open, mounted, update]);
 
   return (
-    <div ref={containerRef} className="relative inline-block">
+    <div ref={anchorRef} className="relative inline-block">
       {trigger}
-      {open && (
-        <div
-          style={style}
-          className={cn(
-            "glass-strong absolute z-30 overflow-y-auto overscroll-contain rounded-2xl p-3 shadow-xl",
-            verticalClass,
-            alignClass,
-            className,
-          )}
-          role="dialog"
-        >
-          {children}
-        </div>
-      )}
+      {open &&
+        mounted &&
+        createPortal(
+          <div
+            ref={panelRef}
+            role="dialog"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: "fixed",
+              width: `min(${width}, calc(100vw - ${PAD * 2}px))`,
+              left: placement?.left ?? 0,
+              top: placement?.top,
+              bottom: placement?.bottom,
+              maxHeight: placement?.maxHeight,
+              // 量測完成前先隱藏，避免閃到左上角
+              visibility: placement ? "visible" : "hidden",
+            }}
+            className={cn(
+              // 浮在任意內容上方，背景要近乎不透明，否則底下的文字會透出來
+              "glass-strong !bg-white/95 dark:!bg-slate-900/95 z-[60] overflow-y-auto overscroll-contain rounded-2xl p-3 shadow-xl",
+              className,
+            )}
+          >
+            {children}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

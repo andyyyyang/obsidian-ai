@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/session";
 import { logAudit } from "@/lib/leave-actions";
+import { guardLifecycle } from "@/lib/user-lifecycle";
 
 export const dynamic = "force-dynamic";
 
@@ -32,9 +33,8 @@ export async function DELETE(
   if (session.role !== "ADMIN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const { id } = await ctx.params;
-  if (id === session.userId) {
-    return NextResponse.json({ error: "不能刪除自己" }, { status: 400 });
-  }
+  const denied = await guardLifecycle(session.userId, id, { remove: true });
+  if (denied) return NextResponse.json({ error: denied }, { status: denied === "員工不存在" ? 404 : 400 });
 
   const target = await prisma.user.findUnique({
     where: { id },

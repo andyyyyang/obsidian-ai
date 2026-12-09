@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/session";
 import { logAudit } from "@/lib/leave-actions";
+import { activePatch, guardLifecycle } from "@/lib/user-lifecycle";
 
 export const dynamic = "force-dynamic";
 
@@ -25,13 +26,12 @@ export async function POST(
   const parsed = schema.safeParse(json);
   if (!parsed.success) return NextResponse.json({ error: "輸入格式有誤" }, { status: 400 });
 
-  if (id === session.userId && parsed.data.active === false) {
-    return NextResponse.json({ error: "不能停用自己" }, { status: 400 });
-  }
+  const denied = await guardLifecycle(session.userId, id, { active: parsed.data.active });
+  if (denied) return NextResponse.json({ error: denied }, { status: denied === "員工不存在" ? 404 : 400 });
 
   const user = await prisma.user.update({
     where: { id },
-    data: { active: parsed.data.active },
+    data: activePatch(parsed.data.active),
     select: { id: true, active: true, name: true },
   });
 

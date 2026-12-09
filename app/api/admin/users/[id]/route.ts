@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/session";
 import { decryptPII, encryptPII } from "@/lib/crypto";
 import { logAudit, parseDateInput } from "@/lib/leave-actions";
+import { activePatch, guardLifecycle } from "@/lib/user-lifecycle";
 
 async function requireAdmin() {
   const session = await getSession();
@@ -113,6 +114,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
+  if (data.active !== undefined || data.role !== undefined) {
+    const denied = await guardLifecycle(session!.userId!, id, { active: data.active, role: data.role });
+    if (denied) return NextResponse.json({ error: denied }, { status: 400 });
+  }
+
   // 重複檢查
   if (data.email && data.email !== existing.email) {
     const dup = await prisma.user.findFirst({ where: { email: data.email, NOT: { id } } });
@@ -129,7 +135,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (data.jobTitle !== undefined) userPatch.jobTitle = data.jobTitle;
   if (data.employmentType !== undefined) userPatch.employmentType = data.employmentType;
   if (data.managerId !== undefined) userPatch.managerId = data.managerId || null;
-  if (data.active !== undefined) userPatch.active = data.active;
+  if (data.active !== undefined) Object.assign(userPatch, activePatch(data.active));
   if (data.annualLeaveEnabled !== undefined) userPatch.annualLeaveEnabled = data.annualLeaveEnabled;
   if (data.cycleAnchorDate !== undefined) {
     if (data.cycleAnchorDate === null) {

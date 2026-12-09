@@ -3,6 +3,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useBodyScrollLock } from "@/lib/hooks/use-body-scroll-lock";
 import { Button } from "./button";
 
 /**
@@ -47,15 +48,9 @@ export function Dialog({
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  // 鎖 body scroll
-  React.useEffect(() => {
-    if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [open]);
+  useBodyScrollLock(open);
+  const pressedOnBackdrop = React.useRef(false);
+  const backdropRef = React.useRef<HTMLDivElement>(null);
 
   // SSR 保護：document 只在 browser 存在
   const [mounted, setMounted] = React.useState(false);
@@ -88,14 +83,21 @@ export function Dialog({
   return createPortal(
     <div
       className={cn("fixed inset-0 z-50 flex", positionClass)}
-      onClick={onClose}
+      // 只有「按下」與「放開」都在背景上才關閉；在輸入框裡拖曳選字、放開在外面不會誤關
+      onMouseDown={(e) => {
+        pressedOnBackdrop.current = e.target === e.currentTarget || e.target === backdropRef.current;
+      }}
+      onClick={() => {
+        if (pressedOnBackdrop.current) onClose();
+        pressedOnBackdrop.current = false;
+      }}
       role="dialog"
       aria-modal="true"
     >
-      <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm" />
+      <div ref={backdropRef} className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm" />
       <div
         className={cn(
-          "glass-strong relative z-10 p-6",
+          "glass-strong relative z-10 max-h-[90dvh] overflow-y-auto overscroll-contain p-6",
           panelShapeClass,
           maxWidthClass,
           className,
