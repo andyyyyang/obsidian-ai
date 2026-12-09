@@ -15,9 +15,11 @@ type ActiveFilter = "all" | "active" | "inactive" | "archived";
 export function SubordinatesList({
   initialRows,
   isAdmin,
+  meId,
 }: {
   initialRows: Row[];
   isAdmin: boolean;
+  meId: string;
 }) {
   const router = useRouter();
   const [rows, setRows] = useState(initialRows);
@@ -403,6 +405,7 @@ export function SubordinatesList({
               key={r.id}
               row={r}
               isAdmin={isAdmin}
+              meId={meId}
               batchMode={batchMode}
               selected={selected.has(r.id)}
               onToggleSelected={() => toggleSelected(r.id)}

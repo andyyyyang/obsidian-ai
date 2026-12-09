@@ -11,6 +11,8 @@ export type SubordinateRow = {
   active: boolean;
   annualLeaveEnabled: boolean;
   archivedAt: string | null;
+  managerId: string | null;
+  managerName: string | null;
   balance: {
     entitlement: number;
     adjustments: number;

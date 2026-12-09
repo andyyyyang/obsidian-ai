@@ -1,17 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { format } from "date-fns";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { RowActions } from "./row-actions";
 import { LeavesExpand } from "./leaves-expand";
+import { EditEmployeeDialog } from "./edit-employee-dialog";
+import { Button } from "@/components/ui/button";
 import type { SubordinateRow as Row } from "./types";
 
 export function SubordinateRow({
   row,
   isAdmin,
+  meId,
   batchMode,
   selected,
   onToggleSelected,
@@ -19,12 +22,15 @@ export function SubordinateRow({
 }: {
   row: Row;
   isAdmin: boolean;
+  meId: string;
   batchMode: boolean;
   selected: boolean;
   onToggleSelected: () => void;
   onPatch: (patch: Partial<Row>) => void;
 }) {
+  const router = useRouter();
   const [expanded, setExpanded] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
 
   const tone = balanceTone(row.balance.remaining, row.balance.entitlement + row.balance.adjustments);
 
@@ -112,8 +118,18 @@ export function SubordinateRow({
           </span>
         </button>
 
-        <div className="flex-shrink-0">
-          <RowActions row={row} isAdmin={isAdmin} onPatch={onPatch} />
+        <div className="flex flex-shrink-0 items-center gap-1">
+          {isAdmin && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setEditOpen(true)}
+              icon={<Pencil className="h-4 w-4" />}
+              aria-label={`編輯 ${row.name}`}
+              title="編輯資料"
+            />
+          )}
+          <RowActions row={row} isAdmin={isAdmin} onPatch={onPatch} onEdit={() => setEditOpen(true)} />
         </div>
       </div>
 
@@ -129,9 +145,39 @@ export function SubordinateRow({
       )}
 
       {expanded && (
-        <div className="border-t border-white/30 bg-white/20 p-4 dark:border-slate-700/40 dark:bg-slate-800/20">
+        <div className="space-y-4 border-t border-white/30 bg-white/20 p-4 dark:border-slate-700/40 dark:bg-slate-800/20">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3">
+            <Info label="Email" value={row.email} />
+            <Info label="雇用類型" value={employmentLabel(row.employmentType)} />
+            <Info label="到職日" value={format(new Date(row.hireDate), "yyyy-MM-dd")} />
+            <Info label="部門" value={row.department ?? "—"} />
+            <Info label="職稱" value={row.jobTitle ?? "—"} />
+            <Info label="直屬主管" value={row.managerName ?? "—"} />
+          </dl>
+          {isAdmin && (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setEditOpen(true)}
+              icon={<Pencil className="h-3.5 w-3.5" />}
+            >
+              編輯資料
+            </Button>
+          )}
           <LeavesExpand userId={row.id} />
         </div>
+      )}
+
+      {editOpen && (
+        <EditEmployeeDialog
+          row={row}
+          meId={meId}
+          onClose={() => setEditOpen(false)}
+          onSaved={(patch) => {
+            onPatch(patch);
+            router.refresh();
+          }}
+        />
       )}
     </li>
   );
@@ -144,4 +190,17 @@ function balanceTone(remaining: number, total: number) {
   if (ratio >= 0.3) return { text: "text-ios-blue" };
   if (ratio > 0) return { text: "text-amber-600 dark:text-amber-400" };
   return { text: "text-slate-500" };
+}
+
+function Info({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[10px] uppercase tracking-wide text-slate-400">{label}</dt>
+      <dd className="truncate text-slate-700 dark:text-slate-200">{value}</dd>
+    </div>
+  );
+}
+
+function employmentLabel(t: string): string {
+  return { FULL_TIME: "正職", PART_TIME: "兼職", CONTRACT: "約聘", INTERN: "工讀 / 實習" }[t] ?? t;
 }
