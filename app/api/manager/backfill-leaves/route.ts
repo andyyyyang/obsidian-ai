@@ -5,8 +5,8 @@ import { HalfDayPeriod, LeaveStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/session";
 import { logAudit, parseDateInput } from "@/lib/leave-actions";
-import { countLeaveDays, getCurrentAnniversaryYear } from "@/lib/leave";
-import { anchorSelect, resolveAnchor } from "@/lib/cycle";
+import { countLeaveDays } from "@/lib/leave";
+import { anchorSelect, resolveCycle } from "@/lib/cycle";
 import { getBalance } from "@/lib/balance";
 
 const schema = z.object({
@@ -73,9 +73,8 @@ export async function POST(req: Request) {
   const days = countLeaveDays(start, end, isHalfDay);
 
   // 必須在同一週年度內
-  const targetEffective = resolveAnchor(target);
-  const startYear = getCurrentAnniversaryYear(targetEffective, start);
-  const endYear = getCurrentAnniversaryYear(targetEffective, end);
+  const startYear = resolveCycle(target, start);
+  const endYear = resolveCycle(target, end);
   if (!startYear || !endYear) {
     return NextResponse.json(
       { error: "日期不在員工可請假的特休年度（可能尚未滿 6 個月）" },

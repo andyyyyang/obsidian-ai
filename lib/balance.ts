@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
-import { getCurrentAnniversaryYear, type AnniversaryYear } from "@/lib/leave";
-import { anchorSelect, resolveAnchor } from "@/lib/cycle";
+import type { AnniversaryYear } from "@/lib/leave";
+import { anchorSelect, resolveCycle } from "@/lib/cycle";
 import { LeaveStatus } from "@prisma/client";
 
 export type BalanceSummary = {
@@ -45,7 +45,7 @@ export async function getBalances(
       out.set(u.id, { ...EMPTY });
       continue;
     }
-    const year = getCurrentAnniversaryYear(resolveAnchor(u, asOf), asOf);
+    const year = resolveCycle(u, asOf);
     if (!year) {
       out.set(u.id, { ...EMPTY, annualLeaveEnabled: true });
       continue;

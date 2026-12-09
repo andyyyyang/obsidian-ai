@@ -12,7 +12,6 @@ import {
   Mail,
   Trash2,
   UserCog,
-  Sliders,
   Archive,
   ArchiveRestore,
   AlertTriangle,
@@ -35,12 +34,10 @@ export function RowActions({
   row,
   isAdmin,
   onPatch,
-  onEdit,
 }: {
   row: SubordinateRow;
   isAdmin: boolean;
   onPatch: (patch: Partial<SubordinateRow>) => void;
-  onEdit: () => void;
 }) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -245,7 +242,7 @@ export function RowActions({
                 label="編輯資料"
                 onClick={() => {
                   setMenuOpen(false);
-                  onEdit();
+                  router.push(`/manage/${row.id}?tab=data`);
                 }}
               />
               <MenuItem
@@ -254,14 +251,6 @@ export function RowActions({
                 onClick={() => {
                   setMenuOpen(false);
                   setReassignOpen(true);
-                }}
-              />
-              <MenuItem
-                icon={<Sliders className="h-4 w-4 text-slate-500" />}
-                label="更多設定（個資・年資・週期）"
-                onClick={() => {
-                  router.push(`/admin/users/${row.id}`);
-                  setMenuOpen(false);
                 }}
               />
               <MenuItem

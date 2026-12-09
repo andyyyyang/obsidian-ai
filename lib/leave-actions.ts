@@ -1,8 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { LeaveStatus, type HalfDayPeriod } from "@prisma/client";
 import { isAfter, isBefore, startOfDay } from "date-fns";
-import { countLeaveDays, getCurrentAnniversaryYear } from "@/lib/leave";
-import { anchorSelect, resolveAnchor } from "@/lib/cycle";
+import { countLeaveDays } from "@/lib/leave";
+import { anchorSelect, resolveCycle } from "@/lib/cycle";
 import { getBalance } from "@/lib/balance";
 
 export type CreateLeaveInput = {
@@ -62,9 +62,8 @@ export async function validateLeaveRequest(
     return { ok: false, error: "您目前的職位不享有特休，無法申請。如需開通請聯絡 HR。" };
   }
 
-  const effective = resolveAnchor(user);
-  const startYear = getCurrentAnniversaryYear(effective, start);
-  const endYear = getCurrentAnniversaryYear(effective, end);
+  const startYear = resolveCycle(user, start);
+  const endYear = resolveCycle(user, end);
   if (!startYear || !endYear) {
     return { ok: false, error: "申請日期不在可請假的特休年度內（可能尚未滿 6 個月）" };
   }

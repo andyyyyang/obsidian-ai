@@ -211,7 +211,7 @@ export default async function AdminHome() {
             {lowRemaining.slice(0, 8).map((u) => (
               <Link
                 key={u.id}
-                href={`/admin/users/${u.id}`}
+                href={`/manage/${u.id}`}
                 className="glass-subtle group inline-flex items-center gap-2 rounded-2xl px-3 py-2 text-xs hover:bg-white/60"
               >
                 <Avatar name={u.name} size="sm" />
@@ -224,7 +224,7 @@ export default async function AdminHome() {
             ))}
             {lowRemaining.length > 8 && (
               <Link
-                href="/admin/balances"
+                href="/manage?f=low"
                 className="inline-flex items-center gap-1 text-xs text-ios-blue hover:underline"
               >
                 還有 {lowRemaining.length - 8} 位 → 到餘額頁查看

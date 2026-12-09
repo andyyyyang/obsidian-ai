@@ -23,6 +23,8 @@ export type SubordinateRow = {
     yearEnd: string | null;
     annualLeaveEnabled: boolean;
   };
+  /** 上一週期尚未結算的折發天數；沒有則 null */
+  payoutPending: number | null;
   pendingCount: number;
   thisMonthUsed: number;
 };

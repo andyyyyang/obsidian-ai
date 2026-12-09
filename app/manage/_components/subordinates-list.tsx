@@ -11,20 +11,22 @@ import type { SubordinateRow as Row } from "./types";
 
 type SortKey = "employeeNo" | "hireDate" | "remaining" | "monthUsed" | "pending";
 type ActiveFilter = "all" | "active" | "inactive" | "archived";
+export type Quick = "all" | "low" | "pending" | "payout";
 
 export function SubordinatesList({
   initialRows,
   isAdmin,
-  meId,
+  initialQuick = "all",
 }: {
   initialRows: Row[];
   isAdmin: boolean;
-  meId: string;
+  initialQuick?: Quick;
 }) {
   const router = useRouter();
   const [rows, setRows] = useState(initialRows);
   const [batchPending, setBatchPending] = useState(false);
   const [query, setQuery] = useState("");
+  const [quick, setQuick] = useState<Quick>(initialQuick);
   const [activeFilter, setActiveFilter] = useState<ActiveFilter>("active");
   const [deptFilter, setDeptFilter] = useState<string>("all");
   const [employmentFilter, setEmploymentFilter] = useState<string>("all");
@@ -47,6 +49,14 @@ export function SubordinatesList({
   }, [rows]);
 
   const archivedCount = useMemo(() => rows.filter((r) => r.archivedAt).length, [rows]);
+  const quickCounts = useMemo(() => {
+    const live = rows.filter((r) => r.active && !r.archivedAt);
+    return {
+      low: live.filter(isLow).length,
+      pending: live.filter((r) => r.pendingCount > 0).length,
+      payout: live.filter((r) => r.payoutPending != null).length,
+    };
+  }, [rows]);
 
   const filtered = useMemo(() => {
     let out = rows;
@@ -59,6 +69,9 @@ export function SubordinatesList({
       out = out.filter((r) => !!r.archivedAt);
     }
     // "all" 不過濾，含歸檔一起看
+    if (quick === "low") out = out.filter(isLow);
+    else if (quick === "pending") out = out.filter((r) => r.pendingCount > 0);
+    else if (quick === "payout") out = out.filter((r) => r.payoutPending != null);
     if (deptFilter !== "all") {
       out = out.filter((r) => (r.department ?? "") === deptFilter);
     }
@@ -98,7 +111,7 @@ export function SubordinatesList({
       return sortAsc ? v : -v;
     });
     return sorted;
-  }, [rows, query, activeFilter, deptFilter, employmentFilter, sortKey, sortAsc]);
+  }, [rows, query, quick, activeFilter, deptFilter, employmentFilter, sortKey, sortAsc]);
 
   const totals = useMemo(() => {
     const sel = filtered.filter((r) => selected.has(r.id));
@@ -275,6 +288,32 @@ export function SubordinatesList({
         </div>
       </div>
 
+      {/* 快速篩選 */}
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ["all", "全部", null],
+            ["low", "剩餘不足", quickCounts.low],
+            ["pending", "待審", quickCounts.pending],
+            ...(isAdmin ? ([["payout", "待結算折發", quickCounts.payout]] as const) : []),
+          ] as readonly [Quick, string, number | null][]
+        ).map(([key, label, count]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setQuick(key)}
+            className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+              quick === key
+                ? "bg-ios-blue text-white shadow-sm"
+                : "bg-white/60 text-slate-600 hover:bg-white/90 dark:bg-slate-800/50 dark:text-slate-300"
+            }`}
+          >
+            {label}
+            {count != null && count > 0 && <span className="ml-1 opacity-80">{count}</span>}
+          </button>
+        ))}
+      </div>
+
       {/* 搜尋 */}
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -405,7 +444,6 @@ export function SubordinatesList({
               key={r.id}
               row={r}
               isAdmin={isAdmin}
-              meId={meId}
               batchMode={batchMode}
               selected={selected.has(r.id)}
               onToggleSelected={() => toggleSelected(r.id)}
@@ -450,4 +488,11 @@ function Chip({
       </select>
     </label>
   );
+}
+
+/** 剩餘不足：享有特休、有週期，且剩餘不到總額 30% */
+function isLow(r: Row): boolean {
+  if (!r.balance.annualLeaveEnabled || !r.balance.yearStart) return false;
+  const total = r.balance.entitlement + r.balance.adjustments;
+  return total > 0 && r.balance.remaining / total < 0.3;
 }
