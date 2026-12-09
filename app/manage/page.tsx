@@ -2,7 +2,7 @@ import Link from "next/link";
 import { LeaveStatus } from "@prisma/client";
 import { getSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { getBalance } from "@/lib/balance";
+import { getBalances } from "@/lib/balance";
 import { GlassCard } from "@/components/glass-card";
 import {
   CalendarPlusIcon,
@@ -51,61 +51,57 @@ export default async function ManageHome() {
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
 
-  const rows: SubordinateRow[] = await Promise.all(
-    subs.map(async (u) => {
-      const [bal, pending, monthApproved] = await Promise.all([
-        getBalance(u.id).catch(() => null),
-        prisma.leaveRequest.count({
-          where: { requesterId: u.id, status: LeaveStatus.PENDING },
-        }),
-        prisma.leaveRequest.aggregate({
-          where: {
-            requesterId: u.id,
-            status: LeaveStatus.APPROVED,
-            startDate: { gte: monthStart, lt: monthEnd },
-          },
-          _sum: { days: true },
-        }),
-      ]);
-      return {
-        id: u.id,
-        employeeNo: u.employeeNo,
-        name: u.name,
-        email: u.email,
-        role: u.role,
-        department: u.department,
-        jobTitle: u.jobTitle,
-        employmentType: u.employmentType,
-        hireDate: u.hireDate.toISOString(),
-        active: u.active,
-        annualLeaveEnabled: u.annualLeaveEnabled,
-        archivedAt: u.archivedAt?.toISOString() ?? null,
-        balance: bal
-          ? {
-              entitlement: bal.entitlement,
-              adjustments: bal.adjustments,
-              used: bal.used,
-              pending: bal.pending,
-              remaining: bal.remaining,
-              yearStart: bal.year?.start.toISOString() ?? null,
-              yearEnd: bal.year?.end.toISOString() ?? null,
-              annualLeaveEnabled: bal.annualLeaveEnabled,
-            }
-          : {
-              entitlement: 0,
-              adjustments: 0,
-              used: 0,
-              pending: 0,
-              remaining: 0,
-              yearStart: null,
-              yearEnd: null,
-              annualLeaveEnabled: u.annualLeaveEnabled,
-            },
-        pendingCount: pending,
-        thisMonthUsed: monthApproved._sum.days ?? 0,
-      };
+  // 全部員工的餘額 / 待審 / 本月已用各只打一次 DB（過去是每人 5~6 次）
+  const ids = subs.map((u) => u.id);
+  const [balances, pendingGroups, monthGroups] = await Promise.all([
+    getBalances(ids),
+    prisma.leaveRequest.groupBy({
+      by: ["requesterId"],
+      where: { requesterId: { in: ids }, status: LeaveStatus.PENDING },
+      _count: { _all: true },
     }),
-  );
+    prisma.leaveRequest.groupBy({
+      by: ["requesterId"],
+      where: {
+        requesterId: { in: ids },
+        status: LeaveStatus.APPROVED,
+        startDate: { gte: monthStart, lt: monthEnd },
+      },
+      _sum: { days: true },
+    }),
+  ]);
+  const pendingMap = new Map(pendingGroups.map((g) => [g.requesterId, g._count._all]));
+  const monthMap = new Map(monthGroups.map((g) => [g.requesterId, g._sum.days ?? 0]));
+
+  const rows: SubordinateRow[] = subs.map((u) => {
+    const bal = balances.get(u.id)!;
+    return {
+      id: u.id,
+      employeeNo: u.employeeNo,
+      name: u.name,
+      email: u.email,
+      role: u.role,
+      department: u.department,
+      jobTitle: u.jobTitle,
+      employmentType: u.employmentType,
+      hireDate: u.hireDate.toISOString(),
+      active: u.active,
+      annualLeaveEnabled: u.annualLeaveEnabled,
+      archivedAt: u.archivedAt?.toISOString() ?? null,
+      balance: {
+        entitlement: bal.entitlement,
+        adjustments: bal.adjustments,
+        used: bal.used,
+        pending: bal.pending,
+        remaining: bal.remaining,
+        yearStart: bal.year?.start.toISOString() ?? null,
+        yearEnd: bal.year?.end.toISOString() ?? null,
+        annualLeaveEnabled: bal.annualLeaveEnabled,
+      },
+      pendingCount: pendingMap.get(u.id) ?? 0,
+      thisMonthUsed: monthMap.get(u.id) ?? 0,
+    };
+  });
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-10">

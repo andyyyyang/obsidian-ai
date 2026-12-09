@@ -3,8 +3,8 @@ import { addMonths, endOfMonth, format, startOfMonth } from "date-fns";
 import { AlertTriangle, ArrowUpRight, Cake, CalendarRange, TrendingUp } from "lucide-react";
 import { LeaveStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getCurrentAnniversaryYear } from "@/lib/leave";
-import { getBalance } from "@/lib/balance";
+import { getBalances } from "@/lib/balance";
+import { findPendingPayouts } from "@/lib/payout";
 import { getUpcomingBirthdays, getUpcomingAnniversaries } from "@/lib/widgets";
 import { GlassCard } from "@/components/glass-card";
 import { Avatar } from "@/components/avatar";
@@ -70,7 +70,7 @@ export default async function AdminHome() {
     prisma.user.count({ where: { active: true } }),
     prisma.leaveRequest.count({ where: { status: LeaveStatus.PENDING } }),
     prisma.user.findMany({
-      select: { id: true, name: true, department: true, hireDate: true, active: true },
+      select: { id: true, name: true, department: true, active: true },
     }),
     prisma.leavePayout.count(),
     getMonthlyApproved(),
@@ -93,42 +93,34 @@ export default async function AdminHome() {
     getUpcomingAnniversaries(14),
   ]);
 
-  // 計算待結算折發 + 剩餘天數警示
-  let pendingPayout = 0;
+  // 計算待結算折發 + 剩餘天數警示（批次查詢，不再每人各打一輪 DB）
   const lowRemaining: { id: string; name: string; department: string | null; remaining: number; entitlement: number }[] = [];
+  const activeUsers = allUsers.filter((u) => u.active);
+  const [pendingPayouts, balances] = await Promise.all([
+    findPendingPayouts(now),
+    getBalances(
+      activeUsers.map((u) => u.id),
+      now,
+    ),
+  ]);
+  const pendingPayout = pendingPayouts.length;
 
-  await Promise.all(
-    allUsers
-      .filter((u) => u.active)
-      .map(async (u) => {
-        const cur = getCurrentAnniversaryYear(u.hireDate, now);
-        if (cur && cur.yearIndex >= 1) {
-          const prevStart = new Date(cur.start);
-          prevStart.setFullYear(prevStart.getFullYear() - 1);
-          const has = await prisma.leavePayout.findFirst({
-            where: { userId: u.id, anniversaryYearStart: prevStart },
-            select: { id: true },
-          });
-          if (!has) pendingPayout += 1;
-        }
-
-        // 剩餘天數警示：剩餘 >= 10 天且離週期結束 < 60 天的人需要安排折發
-        const balance = await getBalance(u.id).catch(() => null);
-        if (balance && balance.year && balance.annualLeaveEnabled) {
-          const daysToEnd =
-            (balance.year.end.getTime() - now.getTime()) / 86400000;
-          if (daysToEnd < 60 && balance.remaining >= 10) {
-            lowRemaining.push({
-              id: u.id,
-              name: u.name,
-              department: u.department,
-              remaining: balance.remaining,
-              entitlement: balance.entitlement + balance.adjustments,
-            });
-          }
-        }
-      }),
-  );
+  for (const u of activeUsers) {
+    // 剩餘天數警示：剩餘 >= 10 天且離週期結束 < 60 天的人需要安排折發
+    const balance = balances.get(u.id);
+    if (balance && balance.year && balance.annualLeaveEnabled) {
+      const daysToEnd = (balance.year.end.getTime() - now.getTime()) / 86400000;
+      if (daysToEnd < 60 && balance.remaining >= 10) {
+        lowRemaining.push({
+          id: u.id,
+          name: u.name,
+          department: u.department,
+          remaining: balance.remaining,
+          entitlement: balance.entitlement + balance.adjustments,
+        });
+      }
+    }
+  }
   lowRemaining.sort((a, b) => b.remaining - a.remaining);
 
   const thisMonthDays = thisMonthApproved._sum.days ?? 0;

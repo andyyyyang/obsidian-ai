@@ -60,6 +60,12 @@ const patchSchema = z.object({
   managerId: z.string().nullable().optional(),
   active: z.boolean().optional(),
   annualLeaveEnabled: z.boolean().optional(),
+  // 特休週期起算日（null = 清除，改回自動推算）
+  cycleAnchorDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
   // Profile 欄位
   profile: z
     .object({
@@ -125,6 +131,20 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (data.managerId !== undefined) userPatch.managerId = data.managerId || null;
   if (data.active !== undefined) userPatch.active = data.active;
   if (data.annualLeaveEnabled !== undefined) userPatch.annualLeaveEnabled = data.annualLeaveEnabled;
+  if (data.cycleAnchorDate !== undefined) {
+    if (data.cycleAnchorDate === null) {
+      userPatch.cycleAnchorDate = null;
+    } else {
+      const anchor = parseDateInput(data.cycleAnchorDate);
+      if (isNaN(anchor.getTime())) {
+        return NextResponse.json({ error: "起算日格式有誤" }, { status: 400 });
+      }
+      if (anchor.getTime() > Date.now()) {
+        return NextResponse.json({ error: "起算日不可晚於今天" }, { status: 400 });
+      }
+      userPatch.cycleAnchorDate = anchor;
+    }
+  }
 
   const profilePatch: Record<string, unknown> = {};
   if (data.profile) {

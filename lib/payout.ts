@@ -2,6 +2,7 @@ import { addYears, isBefore, subDays } from "date-fns";
 import { LeaveStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { entitlementForYear } from "@/lib/leave";
+import { anchorSelect, resolveAnchor } from "@/lib/cycle";
 
 export type PendingPayout = {
   userId: string;
@@ -24,55 +25,73 @@ export type PendingPayout = {
 export async function findPendingPayouts(asOf: Date = new Date()): Promise<PendingPayout[]> {
   const users = await prisma.user.findMany({
     where: { active: true },
-    select: { id: true, employeeNo: true, name: true, department: true, hireDate: true },
+    select: { id: true, employeeNo: true, name: true, department: true, ...anchorSelect },
   });
 
-  const result: PendingPayout[] = [];
+  // 先在記憶體算出每人「上一個已結束週期」，再用固定 3 次查詢批次撈紀錄
+  const candidates: {
+    u: (typeof users)[number];
+    prevStart: Date;
+    prevEnd: Date;
+    yearIndexAtPrev: number;
+  }[] = [];
 
   for (const u of users) {
-    // 計算當下所屬週年度
+    const anchor = resolveAnchor(u, asOf);
     // 上一週年度的 yearIndex 必須 >= 1 才有意義（員工已滿至少 1 年）
     const elapsedYears = Math.floor(
-      (asOf.getTime() - u.hireDate.getTime()) / (365.25 * 24 * 3600 * 1000),
+      (asOf.getTime() - anchor.getTime()) / (365.25 * 24 * 3600 * 1000),
     );
     if (elapsedYears < 1) continue;
 
-    // 上一個週年度起始日 = hireDate + (elapsedYears - 1) 年
-    const prevStart = addYears(u.hireDate, elapsedYears - 1);
+    // 上一個週年度起始日 = anchor + (elapsedYears - 1) 年
+    const prevStart = addYears(anchor, elapsedYears - 1);
     const prevEnd = subDays(addYears(prevStart, 1), 1);
 
     // 必須真的已結束
     if (!isBefore(prevEnd, asOf)) continue;
+    candidates.push({ u, prevStart, prevEnd, yearIndexAtPrev: elapsedYears - 1 });
+  }
+  if (candidates.length === 0) return [];
 
+  const ids = candidates.map((c) => c.u.id);
+  const starts = Array.from(new Set(candidates.map((c) => c.prevStart.getTime()))).map((t) => new Date(t));
+  const minStart = new Date(Math.min(...candidates.map((c) => c.prevStart.getTime())));
+  const maxEnd = new Date(Math.max(...candidates.map((c) => c.prevEnd.getTime())));
+
+  const [payouts, adjustments, requests] = await Promise.all([
+    prisma.leavePayout.findMany({
+      where: { userId: { in: ids }, anniversaryYearStart: { in: starts } },
+      select: { userId: true, anniversaryYearStart: true },
+    }),
+    prisma.balanceAdjustment.findMany({
+      where: { userId: { in: ids }, anniversaryYearStart: { in: starts } },
+      select: { userId: true, anniversaryYearStart: true, days: true },
+    }),
+    prisma.leaveRequest.findMany({
+      where: {
+        requesterId: { in: ids },
+        status: LeaveStatus.APPROVED,
+        startDate: { gte: minStart, lte: maxEnd },
+      },
+      select: { requesterId: true, startDate: true, days: true },
+    }),
+  ]);
+
+  const result: PendingPayout[] = [];
+  for (const { u, prevStart, prevEnd, yearIndexAtPrev } of candidates) {
+    const t = prevStart.getTime();
     // 已結算過？
-    const existing = await prisma.leavePayout.findFirst({
-      where: { userId: u.id, anniversaryYearStart: prevStart },
-      select: { id: true },
-    });
-    if (existing) continue;
+    if (payouts.some((p) => p.userId === u.id && p.anniversaryYearStart.getTime() === t)) continue;
 
-    // 計算未休完天數
-    const yearIndexAtPrev = elapsedYears - 1;
     const entitlement = entitlementForYear(yearIndexAtPrev);
-
-    const [adjAgg, usedAgg] = await Promise.all([
-      prisma.balanceAdjustment.aggregate({
-        where: { userId: u.id, anniversaryYearStart: prevStart },
-        _sum: { days: true },
-      }),
-      prisma.leaveRequest.aggregate({
-        where: {
-          requesterId: u.id,
-          status: LeaveStatus.APPROVED,
-          startDate: { gte: prevStart, lte: prevEnd },
-        },
-        _sum: { days: true },
-      }),
-    ]);
-
-    const adjustments = adjAgg._sum.days ?? 0;
-    const used = usedAgg._sum.days ?? 0;
-    const unused = entitlement + adjustments - used;
+    const adjusted = adjustments
+      .filter((a) => a.userId === u.id && a.anniversaryYearStart.getTime() === t)
+      .reduce((sum, a) => sum + a.days, 0);
+    const used = requests
+      .filter((r) => r.requesterId === u.id && r.startDate >= prevStart && r.startDate <= prevEnd)
+      .reduce((sum, r) => sum + r.days, 0);
+    const unused = entitlement + adjusted - used;
     if (unused <= 0) continue;
 
     result.push({
