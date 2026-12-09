@@ -140,7 +140,7 @@ export default async function AdminHome() {
       {/* 核心 KPI */}
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Card
-          href="/admin/users"
+          href="/manage"
           label="在職員工"
           value={userCount}
           suffix="人"

@@ -22,7 +22,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         brandLabel="HR 後台"
         brandHref="/admin"
       >
-        <NavLink href="/admin/users" icon={<UsersIcon className="h-4 w-4" />} activeMatch="prefix">
+        <NavLink href="/manage" icon={<UsersIcon className="h-4 w-4" />} activeMatch="prefix">
           員工
         </NavLink>
         <NavLink href="/admin/balances" icon={<CalculatorIcon className="h-4 w-4" />} activeMatch="prefix">

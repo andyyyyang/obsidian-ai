@@ -55,7 +55,7 @@ export default async function AdminUserDetail({ params }: { params: Promise<{ id
       <PageHeader
         title={`${user.name}（${user.employeeNo}）`}
         subtitle="可編輯所有欄位（含敏感資料）"
-        back={{ href: "/admin/users", label: "回員工列表" }}
+        back={{ href: "/manage", label: "回員工列表" }}
       />
 
       {balance && balance.year && (
