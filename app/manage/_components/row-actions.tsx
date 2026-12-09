@@ -28,7 +28,6 @@ import {
 } from "@/components/icons/glass-icons";
 import { AdjustBalancePopover } from "./adjust-balance-popover";
 import { ResetPasswordDialog } from "./reset-password-dialog";
-import { QuickEditDialog } from "./quick-edit-dialog";
 import { ReassignManagerDialog } from "./reassign-manager-dialog";
 import type { SubordinateRow } from "./types";
 
@@ -36,15 +35,16 @@ export function RowActions({
   row,
   isAdmin,
   onPatch,
+  onEdit,
 }: {
   row: SubordinateRow;
   isAdmin: boolean;
   onPatch: (patch: Partial<SubordinateRow>) => void;
+  onEdit: () => void;
 }) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
-  const [quickEditOpen, setQuickEditOpen] = useState(false);
   const [reassignOpen, setReassignOpen] = useState(false);
   const [resetDialog, setResetDialog] = useState<{ open: boolean; password?: string }>({ open: false });
   const [pendingAction, setPendingAction] = useState(false);
@@ -241,11 +241,11 @@ export function RowActions({
             <>
               <div className="my-1 border-t border-white/40 dark:border-slate-700/40" />
               <MenuItem
-                icon={<Sliders className="h-4 w-4 text-ios-indigo" />}
-                label="快速修正（部門／職稱／雇用）"
+                icon={<Pencil className="h-4 w-4 text-ios-indigo" />}
+                label="編輯資料"
                 onClick={() => {
                   setMenuOpen(false);
-                  setQuickEditOpen(true);
+                  onEdit();
                 }}
               />
               <MenuItem
@@ -257,8 +257,8 @@ export function RowActions({
                 }}
               />
               <MenuItem
-                icon={<Pencil className="h-4 w-4 text-ios-indigo" />}
-                label="完整編輯（HR 頁）"
+                icon={<Sliders className="h-4 w-4 text-slate-500" />}
+                label="更多設定（個資・年資・週期）"
                 onClick={() => {
                   router.push(`/admin/users/${row.id}`);
                   setMenuOpen(false);
@@ -352,17 +352,6 @@ export function RowActions({
           name={row.name}
           password={resetDialog.password}
           onClose={() => setResetDialog({ open: false })}
-        />
-      )}
-
-      {quickEditOpen && (
-        <QuickEditDialog
-          row={row}
-          onClose={() => setQuickEditOpen(false)}
-          onPatched={(patch) => {
-            onPatch(patch);
-            router.refresh();
-          }}
         />
       )}
 

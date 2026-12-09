@@ -37,6 +37,8 @@ export default async function ManageHome() {
         active: true,
         annualLeaveEnabled: true,
         archivedAt: true,
+        managerId: true,
+        manager: { select: { name: true } },
       },
     }),
     prisma.leaveRequest.count({
@@ -88,6 +90,8 @@ export default async function ManageHome() {
       active: u.active,
       annualLeaveEnabled: u.annualLeaveEnabled,
       archivedAt: u.archivedAt?.toISOString() ?? null,
+      managerId: u.managerId,
+      managerName: u.manager?.name ?? null,
       balance: {
         entitlement: bal.entitlement,
         adjustments: bal.adjustments,
@@ -135,7 +139,7 @@ export default async function ManageHome() {
       </div>
 
       <GlassCard variant="strong" className="p-5 md:p-6">
-        <SubordinatesList initialRows={rows} isAdmin={isAdmin} />
+        <SubordinatesList initialRows={rows} isAdmin={isAdmin} meId={session.userId ?? ""} />
       </GlassCard>
     </main>
   );
