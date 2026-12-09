@@ -399,3 +399,25 @@ export function CalendarPlusIcon(props: IconProps) {
     </Svg>
   );
 }
+
+/* ─── Gift（資歷補助） ─── */
+export function GiftIcon(props: IconProps) {
+  const p = "gift";
+  return (
+    <Svg {...props}>
+      <Defs idPrefix={p} />
+      {/* 盒身 (暗) */}
+      <path d="M4 11h16v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-8Z" fill={`url(#${p}-d)`} />
+      {/* 盒蓋 (亮) */}
+      <path
+        d="M2.5 8a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v1.5a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V8Z"
+        fill={`url(#${p}-l)`}
+      />
+      {/* 緞帶：盒身上亮、盒蓋上暗 */}
+      <path d="M10.5 11h3v11h-3z" fill={`url(#${p}-l)`} />
+      <path d="M10.5 6h3v5.5h-3z" fill={DARK_1} />
+      {/* 蝴蝶結 */}
+      <path d="M12 6C10.8 2.6 7 2.6 7 4.6 7 6 9.4 6 12 6Zm0 0c1.2-3.4 5-3.4 5-1.4C17 6 14.6 6 12 6Z" fill={`url(#${p}-d)`} />
+    </Svg>
+  );
+}

@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import { requireAdminPage } from "@/lib/guards";
 import { CheckCircle2 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { findPendingPayouts } from "@/lib/payout";
@@ -8,6 +9,7 @@ import { ProcessForm } from "./process-form";
 export const dynamic = "force-dynamic";
 
 export default async function AdminPayoutsPage() {
+  await requireAdminPage();
   const [pending, history] = await Promise.all([
     findPendingPayouts(),
     prisma.leavePayout.findMany({
