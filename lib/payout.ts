@@ -1,8 +1,6 @@
-import { addYears, isBefore, subDays } from "date-fns";
 import { LeaveStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { entitlementForYear } from "@/lib/leave";
-import { anchorSelect, resolveAnchor } from "@/lib/cycle";
+import { anchorSelect, previousCycle } from "@/lib/cycle";
 
 export type PendingPayout = {
   userId: string;
@@ -33,24 +31,13 @@ export async function findPendingPayouts(asOf: Date = new Date()): Promise<Pendi
     u: (typeof users)[number];
     prevStart: Date;
     prevEnd: Date;
-    yearIndexAtPrev: number;
+    entitlement: number;
   }[] = [];
 
   for (const u of users) {
-    const anchor = resolveAnchor(u, asOf);
-    // 上一週年度的 yearIndex 必須 >= 1 才有意義（員工已滿至少 1 年）
-    const elapsedYears = Math.floor(
-      (asOf.getTime() - anchor.getTime()) / (365.25 * 24 * 3600 * 1000),
-    );
-    if (elapsedYears < 1) continue;
-
-    // 上一個週年度起始日 = anchor + (elapsedYears - 1) 年
-    const prevStart = addYears(anchor, elapsedYears - 1);
-    const prevEnd = subDays(addYears(prevStart, 1), 1);
-
-    // 必須真的已結束
-    if (!isBefore(prevEnd, asOf)) continue;
-    candidates.push({ u, prevStart, prevEnd, yearIndexAtPrev: elapsedYears - 1 });
+    const prev = previousCycle(u, asOf);
+    if (!prev) continue;
+    candidates.push({ u, prevStart: prev.start, prevEnd: prev.end, entitlement: prev.entitlement });
   }
   if (candidates.length === 0) return [];
 
@@ -79,12 +66,11 @@ export async function findPendingPayouts(asOf: Date = new Date()): Promise<Pendi
   ]);
 
   const result: PendingPayout[] = [];
-  for (const { u, prevStart, prevEnd, yearIndexAtPrev } of candidates) {
+  for (const { u, prevStart, prevEnd, entitlement } of candidates) {
     const t = prevStart.getTime();
     // 已結算過？
     if (payouts.some((p) => p.userId === u.id && p.anniversaryYearStart.getTime() === t)) continue;
 
-    const entitlement = entitlementForYear(yearIndexAtPrev);
     const adjusted = adjustments
       .filter((a) => a.userId === u.id && a.anniversaryYearStart.getTime() === t)
       .reduce((sum, a) => sum + a.days, 0);

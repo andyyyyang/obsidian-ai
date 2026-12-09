@@ -1,27 +1,29 @@
-import Link from "next/link";
 import { LeaveStatus } from "@prisma/client";
 import { getSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { getBalances } from "@/lib/balance";
+import { findPendingPayouts } from "@/lib/payout";
+import Link from "next/link";
 import { GlassCard } from "@/components/glass-card";
-import {
-  CalendarPlusIcon,
-  ClipboardListIcon,
-  UserPlusIcon,
-} from "@/components/icons/glass-icons";
+import { Button } from "@/components/ui/button";
+import { CalendarPlusIcon, UserPlusIcon } from "@/components/icons/glass-icons";
 import { SubordinatesList } from "./_components/subordinates-list";
 import type { SubordinateRow } from "./_components/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function ManageHome() {
+export default async function ManageHome({
+  searchParams,
+}: {
+  searchParams: Promise<{ f?: string }>;
+}) {
+  const { f } = await searchParams;
   const session = await getSession();
   const isAdmin = session.role === "ADMIN";
 
   const where = isAdmin ? {} : { managerId: session.userId };
 
-  const [subs, pendingCount] = await Promise.all([
-    prisma.user.findMany({
+  const subs = await prisma.user.findMany({
       where,
       orderBy: { employeeNo: "asc" },
       select: {
@@ -40,14 +42,7 @@ export default async function ManageHome() {
         managerId: true,
         manager: { select: { name: true } },
       },
-    }),
-    prisma.leaveRequest.count({
-      where: {
-        status: "PENDING",
-        requester: isAdmin ? {} : { managerId: session.userId },
-      },
-    }),
-  ]);
+    });
 
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -55,7 +50,7 @@ export default async function ManageHome() {
 
   // 全部員工的餘額 / 待審 / 本月已用各只打一次 DB（過去是每人 5~6 次）
   const ids = subs.map((u) => u.id);
-  const [balances, pendingGroups, monthGroups] = await Promise.all([
+  const [balances, pendingGroups, monthGroups, payouts] = await Promise.all([
     getBalances(ids),
     prisma.leaveRequest.groupBy({
       by: ["requesterId"],
@@ -71,7 +66,9 @@ export default async function ManageHome() {
       },
       _sum: { days: true },
     }),
+    isAdmin ? findPendingPayouts(now) : Promise.resolve([]),
   ]);
+  const payoutMap = new Map(payouts.map((p) => [p.userId, p.unusedDays]));
   const pendingMap = new Map(pendingGroups.map((g) => [g.requesterId, g._count._all]));
   const monthMap = new Map(monthGroups.map((g) => [g.requesterId, g._sum.days ?? 0]));
 
@@ -102,78 +99,42 @@ export default async function ManageHome() {
         yearEnd: bal.year?.end.toISOString() ?? null,
         annualLeaveEnabled: bal.annualLeaveEnabled,
       },
+      payoutPending: payoutMap.get(u.id) ?? null,
       pendingCount: pendingMap.get(u.id) ?? 0,
       thisMonthUsed: monthMap.get(u.id) ?? 0,
     };
   });
 
   return (
-    <main className="mx-auto max-w-6xl px-6 py-10">
-      <h1 className="mb-2 text-3xl font-bold tracking-tight text-slate-900">管理工具</h1>
-      <p className="mb-8 text-sm text-slate-500">
-        {isAdmin ? "HR 模式 — 你可管理所有員工" : "主管模式 — 你可管理直屬員工"}
+    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-bold tracking-tight text-slate-900">員工總覽</h1>
+        <div className="flex gap-2">
+          <Button variant="primary" size="sm" asChild>
+            <Link href={isAdmin ? "/admin/users/new" : "/manage/users/new"}>
+              <UserPlusIcon className="h-4 w-4" />
+              新增員工
+            </Link>
+          </Button>
+          <Button variant="ghost" size="sm" asChild>
+            <Link href="/manage/backfill">
+              <CalendarPlusIcon className="h-4 w-4" />
+              補登請假
+            </Link>
+          </Button>
+        </div>
+      </div>
+      <p className="mb-6 text-sm text-slate-500">
+        {isAdmin ? "所有員工與特休狀況。點任何一位進入個人頁，可看特休、編輯資料、管理帳號。" : "你的直屬員工與特休狀況。點任何一位查看詳情。"}
       </p>
 
-      <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-3">
-        <ActionCard
-          href="/manage/users/new"
-          icon={<UserPlusIcon className="h-5 w-5" />}
-          title="新增員工"
-          desc="建立新員工帳號（直接指派為你的屬下）"
-          tone="blue"
+      <GlassCard variant="strong" className="p-4 md:p-6">
+        <SubordinatesList
+          initialRows={rows}
+          isAdmin={isAdmin}
+          initialQuick={f === "low" || f === "pending" || f === "payout" ? f : "all"}
         />
-        <ActionCard
-          href="/manage/backfill"
-          icon={<CalendarPlusIcon className="h-5 w-5" />}
-          title="補登請假"
-          desc="將員工已經休過的特休登入系統"
-          tone="purple"
-        />
-        <ActionCard
-          href="/approvals"
-          icon={<ClipboardListIcon className="h-5 w-5" />}
-          title="待審申請"
-          desc={`${pendingCount} 筆等待核准`}
-          tone={pendingCount > 0 ? "amber" : "green"}
-        />
-      </div>
-
-      <GlassCard variant="strong" className="p-5 md:p-6">
-        <SubordinatesList initialRows={rows} isAdmin={isAdmin} meId={session.userId ?? ""} />
       </GlassCard>
     </main>
-  );
-}
-
-const tones = {
-  blue: "bg-ios-blue/15 text-ios-blue",
-  purple: "bg-ios-purple/15 text-ios-purple",
-  amber: "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400",
-  green: "bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400",
-};
-
-function ActionCard({
-  href,
-  icon,
-  title,
-  desc,
-  tone,
-}: {
-  href: string;
-  icon: React.ReactNode;
-  title: string;
-  desc: string;
-  tone: keyof typeof tones;
-}) {
-  return (
-    <Link href={href}>
-      <GlassCard variant="strong" hoverable className="p-5">
-        <div className={`mb-4 flex h-10 w-10 items-center justify-center rounded-2xl ${tones[tone]}`}>
-          {icon}
-        </div>
-        <div className="text-base font-semibold text-slate-900">{title}</div>
-        <div className="mt-1 text-xs text-slate-500">{desc}</div>
-      </GlassCard>
-    </Link>
   );
 }

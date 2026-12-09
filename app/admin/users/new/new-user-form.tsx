@@ -48,7 +48,7 @@ export function NewUserForm({ managers }: { managers: Manager[] }) {
         return;
       }
       toast.success("員工已建立");
-      router.replace(`/admin/users/${data.id}`);
+      router.replace(`/manage/${data.id}`);
       router.refresh();
     } finally {
       setPending(false);
