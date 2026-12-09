@@ -47,7 +47,7 @@ export function TopNav({
           <span className="hidden sm:inline">{brandLabel}</span>
         </Link>
         {children && (
-          <nav className="flex flex-1 flex-wrap items-center gap-1 text-sm">
+          <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {children}
           </nav>
         )}

@@ -5,6 +5,7 @@ import {
   ClipboardListIcon,
   DashboardIcon,
   DownloadIcon,
+  GiftIcon,
   UsersIcon,
   WalletIcon,
 } from "@/components/icons/glass-icons";
@@ -26,6 +27,9 @@ export function StaffNav({ isAdmin }: { isAdmin: boolean }) {
           </NavLink>
           <NavLink href="/admin/payouts" icon={<WalletIcon className="h-4 w-4" />} activeMatch="prefix">
             折發
+          </NavLink>
+          <NavLink href="/admin/subsidy" icon={<GiftIcon className="h-4 w-4" />} activeMatch="prefix">
+            補助
           </NavLink>
           <NavLink href="/admin/export" icon={<DownloadIcon className="h-4 w-4" />} activeMatch="prefix">
             匯出

@@ -1,5 +1,5 @@
 import { LeaveStatus } from "@prisma/client";
-import { getSession } from "@/lib/session";
+import { requireStaffPage } from "@/lib/guards";
 import { prisma } from "@/lib/prisma";
 import { computeStandings, standingSelect } from "@/lib/standings";
 import Link from "next/link";
@@ -17,7 +17,7 @@ export default async function ManageHome({
   searchParams: Promise<{ f?: string }>;
 }) {
   const { f } = await searchParams;
-  const session = await getSession();
+  const session = await requireStaffPage();
   const isAdmin = session.role === "ADMIN";
 
   const where = isAdmin ? {} : { managerId: session.userId };

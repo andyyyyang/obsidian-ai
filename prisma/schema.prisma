@@ -46,6 +46,7 @@ model User {
   balanceAdjustments  BalanceAdjustment[]
   payouts             LeavePayout[]
   auditLogs           AuditLog[]
+  seniorityBonusEntries SeniorityBonusEntry[]
   employmentPeriods   EmploymentPeriod[]
 
   // 出勤 / 薪資模組
@@ -559,4 +560,31 @@ model ShiftAssignment {
   @@unique([userId, date])
   @@index([date])
   @@index([userId, date])
+}
+
+// ─────────────────────────────────────────────────────────────
+// 資歷補助（僅 HR 可見）：每年一份方案 + 每人的年資調整 / 備註
+// 補助獎金 = 年資月數（含調整）× 每月補助金額
+// ─────────────────────────────────────────────────────────────
+model SeniorityBonusPlan {
+  id            String   @id @default(cuid())
+  year          Int      @unique
+  referenceDate DateTime              // 年資計算基準日（例如當年 1/1）
+  ratePerMonth  Float                 // 每個月年資的補助金額
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  entries       SeniorityBonusEntry[]
+}
+
+model SeniorityBonusEntry {
+  id           String   @id @default(cuid())
+  planId       String
+  plan         SeniorityBonusPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  adjustMonths Int      @default(0)   // 年資調整（月），可為負（例如中間離職空窗）
+  note         String?
+
+  @@unique([planId, userId])
 }

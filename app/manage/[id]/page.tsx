@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { after } from "next/server";
 import { differenceInDays, format } from "date-fns";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/session";
+import { requireStaffPage } from "@/lib/guards";
 import { decryptPII } from "@/lib/crypto";
 import { computeStandings } from "@/lib/standings";
 import { seniorityAnchor } from "@/lib/cycle";
@@ -32,9 +32,7 @@ export default async function StaffPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ tab?: string }>;
 }) {
-  const session = await getSession();
-  if (!session.userId) redirect("/login");
-  if (session.role !== "ADMIN" && session.role !== "MANAGER") redirect("/");
+  const session = await requireStaffPage();
   const isAdmin = session.role === "ADMIN";
 
   const { id } = await params;

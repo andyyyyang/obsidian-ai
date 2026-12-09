@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/session";
+import { requireStaffPage } from "@/lib/guards";
 import { prisma } from "@/lib/prisma";
 import { GlassCard } from "@/components/glass-card";
 import { PageHeader } from "@/components/page-header";
@@ -12,9 +12,7 @@ export default async function BackfillPage({
 }: {
   searchParams: Promise<{ userId?: string }>;
 }) {
-  const session = await getSession();
-  if (!session.userId) redirect("/login");
-  if (session.role !== "MANAGER" && session.role !== "ADMIN") redirect("/");
+  const session = await requireStaffPage();
 
   const subordinates = await prisma.user.findMany({
     where: session.role === "ADMIN"

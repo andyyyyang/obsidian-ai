@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireAdminPage } from "@/lib/guards";
 import { addMonths, endOfMonth, format, startOfMonth } from "date-fns";
 import { AlertTriangle, ArrowUpRight, Cake, CalendarRange, TrendingUp } from "lucide-react";
 import { LeaveStatus } from "@prisma/client";
@@ -48,6 +49,7 @@ async function getDeptBreakdown(): Promise<{ department: string; days: number }[
 }
 
 export default async function AdminHome() {
+  await requireAdminPage();
   const now = new Date();
   const monthStart = startOfMonth(now);
   const monthEnd = endOfMonth(now);

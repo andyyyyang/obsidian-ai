@@ -1,10 +1,12 @@
 import { prisma } from "@/lib/prisma";
+import { requireAdminPage } from "@/lib/guards";
 import { PageHeader } from "@/components/page-header";
 import { NewUserForm } from "./new-user-form";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewUserPage() {
+  await requireAdminPage();
   const managers = await prisma.user.findMany({
     where: { role: { in: ["MANAGER", "ADMIN"] }, active: true },
     select: { id: true, name: true, employeeNo: true },
