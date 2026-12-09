@@ -44,6 +44,11 @@ export function AccountPanel({
   }
 
   const post: RequestInit = { method: "POST" };
+  const setActive = (active: boolean): RequestInit => ({
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ active }),
+  });
 
   async function resetPassword() {
     if (!confirm(`產生 ${name} 的新密碼？\n舊密碼會立刻失效，請把新密碼親自轉達給員工。`)) return;
@@ -70,7 +75,7 @@ export function AccountPanel({
             disabled={busy || isSelf}
             onClick={() => {
               if (!confirm(`辦理 ${name} 離職？請假與餘額紀錄完整保留，但帳號無法再登入。`)) return;
-              call(`/api/admin/users/${userId}/toggle-active`, post, "已辦理離職");
+              call(`/api/admin/users/${userId}/toggle-active`, setActive(false), "已辦理離職");
             }}
             icon={<LogOut className="h-4 w-4 text-rose-500" />}
           >
@@ -83,7 +88,7 @@ export function AccountPanel({
             disabled={busy}
             onClick={() => {
               if (!confirm(`將 ${name} 恢復在職？帳號將可再次登入。`)) return;
-              call(`/api/admin/users/${userId}/toggle-active`, post, "已恢復在職");
+              call(`/api/admin/users/${userId}/toggle-active`, setActive(true), "已恢復在職");
             }}
             icon={<LogIn className="h-4 w-4 text-emerald-500" />}
           >

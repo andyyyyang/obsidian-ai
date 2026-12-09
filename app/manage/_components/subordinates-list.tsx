@@ -23,7 +23,8 @@ export function SubordinatesList({
   initialQuick?: Quick;
 }) {
   const router = useRouter();
-  const [rows, setRows] = useState(initialRows);
+  // 資料來源只有伺服器：任何異動後 router.refresh() 會帶來新的 initialRows，不另存一份會過期的本地副本
+  const rows = initialRows;
   const [batchPending, setBatchPending] = useState(false);
   const [query, setQuery] = useState("");
   const [quick, setQuick] = useState<Quick>(initialQuick);
@@ -140,10 +141,6 @@ export function SubordinatesList({
     }
   }
 
-  function updateRow(id: string, patch: Partial<Row>) {
-    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-  }
-
   async function batchToggleActive(active: boolean) {
     const selectedRows = filtered.filter((r) => selected.has(r.id) && r.active !== active);
     if (selectedRows.length === 0) {
@@ -164,7 +161,6 @@ export function SubordinatesList({
         });
         if (res.ok) {
           ok += 1;
-          updateRow(r.id, { active });
         } else {
           fail += 1;
         }
@@ -447,7 +443,6 @@ export function SubordinatesList({
               batchMode={batchMode}
               selected={selected.has(r.id)}
               onToggleSelected={() => toggleSelected(r.id)}
-              onPatch={(patch) => updateRow(r.id, patch)}
             />
           ))}
         </ul>

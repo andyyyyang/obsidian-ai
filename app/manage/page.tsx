@@ -39,8 +39,6 @@ export default async function ManageHome({
         active: true,
         annualLeaveEnabled: true,
         archivedAt: true,
-        managerId: true,
-        manager: { select: { name: true } },
       },
     });
 
@@ -87,8 +85,6 @@ export default async function ManageHome({
       active: u.active,
       annualLeaveEnabled: u.annualLeaveEnabled,
       archivedAt: u.archivedAt?.toISOString() ?? null,
-      managerId: u.managerId,
-      managerName: u.manager?.name ?? null,
       balance: {
         entitlement: bal.entitlement,
         adjustments: bal.adjustments,

@@ -5,16 +5,23 @@ import { toast } from "sonner";
 import { Dialog, DialogHeader } from "@/components/ui/dialog";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { WalletIcon } from "@/components/icons/glass-icons";
-import type { SubordinateRow } from "./types";
 
-export function AdjustBalancePopover({
-  row,
+/** 調整餘額視窗需要的最小資料（列表與個人頁共用，不綁定整列型別） */
+export type AdjustTarget = {
+  id: string;
+  name: string;
+  employeeNo: string;
+  balance: { entitlement: number; adjustments: number; used: number; pending: number; remaining: number };
+};
+
+export function AdjustBalanceDialog({
+  target: row,
   onClose,
   onAdjusted,
 }: {
-  row: SubordinateRow;
+  target: AdjustTarget;
   onClose: () => void;
-  onAdjusted: (delta: number) => void;
+  onAdjusted: () => void;
 }) {
   const [days, setDays] = useState<string>("");
   const [reason, setReason] = useState("");
@@ -44,7 +51,7 @@ export function AdjustBalancePopover({
         return;
       }
       toast.success(`已調整 ${d > 0 ? "+" : ""}${d} 天`);
-      onAdjusted(d);
+      onAdjusted();
       onClose();
     } finally {
       setPending(false);

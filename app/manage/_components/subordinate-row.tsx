@@ -14,14 +14,12 @@ export function SubordinateRow({
   batchMode,
   selected,
   onToggleSelected,
-  onPatch,
 }: {
   row: Row;
   isAdmin: boolean;
   batchMode: boolean;
   selected: boolean;
   onToggleSelected: () => void;
-  onPatch: (patch: Partial<Row>) => void;
 }) {
   const total = row.balance.entitlement + row.balance.adjustments;
   const tone = balanceTone(row.balance.remaining, total);
@@ -114,7 +112,7 @@ export function SubordinateRow({
           </Link>
         )}
         <div className="flex-shrink-0">
-          <RowActions row={row} isAdmin={isAdmin} onPatch={onPatch} />
+          <RowActions row={row} isAdmin={isAdmin} />
         </div>
       </div>
 

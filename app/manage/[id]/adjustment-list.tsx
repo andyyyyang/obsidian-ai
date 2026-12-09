@@ -6,8 +6,7 @@ import { format } from "date-fns";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { AdjustBalancePopover } from "@/app/manage/_components/adjust-balance-popover";
-import type { SubordinateRow } from "@/app/manage/_components/types";
+import { AdjustBalanceDialog, type AdjustTarget } from "@/app/manage/_components/adjust-balance-dialog";
 
 export type AdjustmentItem = {
   id: string;
@@ -21,12 +20,12 @@ export type AdjustmentItem = {
 export function AdjustmentList({
   items,
   canEdit,
-  adjustRow,
+  adjustTarget,
 }: {
   items: AdjustmentItem[];
   canEdit: boolean;
-  /** 給「調整餘額」視窗用的基本資料；null = 目前沒有週期，不能調整 */
-  adjustRow: SubordinateRow | null;
+  /** 調整餘額的對象；null = 目前沒有週期，不能調整 */
+  adjustTarget: AdjustTarget | null;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -54,7 +53,7 @@ export function AdjustmentList({
       <div className="mb-3 flex items-center justify-between">
         <div className="text-sm font-semibold text-slate-900">本週期餘額調整</div>
         {canEdit && (
-          <Button size="xs" variant="primary" disabled={!adjustRow} onClick={() => setOpen(true)}>
+          <Button size="xs" variant="primary" disabled={!adjustTarget} onClick={() => setOpen(true)}>
             新增調整
           </Button>
         )}
@@ -94,8 +93,8 @@ export function AdjustmentList({
         </ul>
       )}
 
-      {open && adjustRow && (
-        <AdjustBalancePopover row={adjustRow} onClose={() => setOpen(false)} onAdjusted={() => router.refresh()} />
+      {open && adjustTarget && (
+        <AdjustBalanceDialog target={adjustTarget} onClose={() => setOpen(false)} onAdjusted={() => router.refresh()} />
       )}
     </div>
   );

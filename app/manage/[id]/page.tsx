@@ -17,7 +17,6 @@ import { PageHeader } from "@/components/page-header";
 import { Tabs } from "@/components/ui/tabs";
 import { ProcessForm } from "@/app/admin/payouts/process-form";
 import { LeavesExpand } from "@/app/manage/_components/leaves-expand";
-import type { SubordinateRow } from "@/app/manage/_components/types";
 import { EditUserForm } from "./edit-form";
 import { CycleCard } from "./cycle-card";
 import { AdjustmentList } from "./adjustment-list";
@@ -94,36 +93,19 @@ export default async function StaffPage({
     ? `${String(user.cycleAnchorDate.getUTCMonth() + 1).padStart(2, "0")}-${String(user.cycleAnchorDate.getUTCDate()).padStart(2, "0")}`
     : null;
 
-  const adjustRow: SubordinateRow | null =
+  const adjustTarget =
     balance.year && balance.annualLeaveEnabled
       ? {
           id: user.id,
-          employeeNo: user.employeeNo,
           name: user.name,
-          email: user.email,
-          role: user.role,
-          department: user.department,
-          jobTitle: user.jobTitle,
-          employmentType: user.employmentType,
-          hireDate: user.hireDate.toISOString(),
-          active: user.active,
-          annualLeaveEnabled: user.annualLeaveEnabled,
-          archivedAt: user.archivedAt?.toISOString() ?? null,
-          managerId: user.managerId,
-          managerName: user.manager?.name ?? null,
+          employeeNo: user.employeeNo,
           balance: {
             entitlement: balance.entitlement,
             adjustments: balance.adjustments,
             used: balance.used,
             pending: balance.pending,
             remaining: balance.remaining,
-            yearStart: balance.year.start.toISOString(),
-            yearEnd: balance.year.end.toISOString(),
-            annualLeaveEnabled: true,
           },
-          payoutPending: null,
-          pendingCount: 0,
-          thisMonthUsed: 0,
         }
       : null;
 
@@ -197,7 +179,7 @@ export default async function StaffPage({
 
       <AdjustmentList
         canEdit={isAdmin}
-        adjustRow={adjustRow}
+        adjustTarget={adjustTarget}
         items={adjustments.map((a) => ({
           id: a.id,
           days: a.days,
@@ -248,6 +230,7 @@ export default async function StaffPage({
 
   const dataTab = isAdmin ? (
     <EditUserForm
+      key={user.updatedAt.toISOString()}
       managers={managers}
       periods={periods.map((p) => ({
         type: p.type,
@@ -267,7 +250,6 @@ export default async function StaffPage({
         jobTitle: user.jobTitle ?? "",
         employmentType: user.employmentType,
         managerId: user.manager?.id ?? "",
-        active: user.active,
         annualLeaveEnabled: user.annualLeaveEnabled,
       }}
       profile={{

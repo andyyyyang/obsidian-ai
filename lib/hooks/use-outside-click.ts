@@ -1,28 +1,30 @@
 "use client";
-import { type RefObject, useEffect } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 
 /**
- * 點擊元素外部時觸發 callback。
- * 常用於 popover / dropdown 的「點外面關閉」。
- *
- * @param ref 容器元素的 ref
- * @param onOutsideClick 外部點擊時執行
- * @param enabled 控制開關（例如只有打開時才監聽）
+ * 在「所有指定元素」之外按下時觸發 callback（浮層 / 下拉選單點外面關閉）。
+ * 可傳多個 ref：浮層經 portal 掛到 body 後，觸發按鈕與浮層本身是兩個獨立節點，兩者都算「內部」。
+ * 用 pointerdown，滑鼠 / 觸控 / 手寫筆行為一致。
  */
 export function useOutsideClick(
-  ref: RefObject<HTMLElement | null>,
+  refs: RefObject<HTMLElement | null> | RefObject<HTMLElement | null>[],
   onOutsideClick: () => void,
   enabled: boolean = true,
 ) {
+  const callbackRef = useRef(onOutsideClick);
+  callbackRef.current = onOutsideClick;
+  const refsRef = useRef(refs);
+  refsRef.current = refs;
+
   useEffect(() => {
     if (!enabled) return;
-    function handler(e: MouseEvent) {
-      const el = ref.current;
-      if (el && !el.contains(e.target as Node)) {
-        onOutsideClick();
-      }
+    function handler(e: PointerEvent) {
+      const list = Array.isArray(refsRef.current) ? refsRef.current : [refsRef.current];
+      const target = e.target as Node;
+      if (list.some((r) => r.current?.contains(target))) return;
+      callbackRef.current();
     }
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [ref, onOutsideClick, enabled]);
+    document.addEventListener("pointerdown", handler);
+    return () => document.removeEventListener("pointerdown", handler);
+  }, [enabled]);
 }

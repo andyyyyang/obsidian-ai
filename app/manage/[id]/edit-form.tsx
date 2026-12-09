@@ -29,7 +29,6 @@ type UserState = {
   jobTitle: string;
   employmentType: string;
   managerId: string;
-  active: boolean;
   annualLeaveEnabled: boolean;
 };
 
@@ -88,7 +87,6 @@ export function EditUserForm({
         jobTitle: user.jobTitle || null,
         employmentType: user.employmentType,
         managerId: user.managerId || null,
-        active: user.active,
         annualLeaveEnabled: user.annualLeaveEnabled,
         profile: {
           chineseName: profile.chineseName || null,
@@ -169,12 +167,6 @@ export function EditUserForm({
           </Field>
           <Field label="部門"><input value={user.department} onChange={(e) => setU("department", e.target.value)} className="input" /></Field>
           <Field label="職稱"><input value={user.jobTitle} onChange={(e) => setU("jobTitle", e.target.value)} className="input" /></Field>
-          <Field label="在職狀態">
-            <label className="inline-flex items-center gap-2 text-sm py-2.5">
-              <input type="checkbox" checked={user.active} onChange={(e) => setU("active", e.target.checked)} className="h-4 w-4 rounded accent-ios-blue" />
-              在職中
-            </label>
-          </Field>
           <Field label="特休資格">
             <label className="inline-flex items-center gap-2 text-sm py-2.5">
               <input
