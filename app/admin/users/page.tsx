@@ -31,7 +31,43 @@ export default async function AdminUsersPage() {
         </Button>
       </div>
       <GlassCard variant="strong" className="overflow-hidden animate-fade-in">
-        <div className="overflow-x-auto">
+        {/* 手機：卡片清單，避免欄位被擠成一字一行 */}
+        <ul className="divide-y divide-white/40 md:hidden">
+          {users.map((u) => (
+            <li key={u.id}>
+              <Link
+                href={`/admin/users/${u.id}`}
+                className="flex items-start gap-3 px-4 py-3.5 transition-colors hover:bg-white/40"
+              >
+                <Avatar name={u.name} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-medium text-slate-900">{u.name}</span>
+                    <span className="text-xs text-ios-blue">{u.employeeNo}</span>
+                    {u.role !== "EMPLOYEE" && (
+                      <span className="rounded-full bg-ios-indigo/15 px-1.5 py-0.5 text-[10px] font-semibold text-ios-indigo">
+                        {roleLabels[u.role] ?? u.role}
+                      </span>
+                    )}
+                    {!u.active && (
+                      <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                        離職
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-xs text-slate-500">
+                    {u.department ?? "—"} · {u.jobTitle ?? "—"}
+                  </div>
+                  <div className="mt-0.5 text-xs text-slate-400">
+                    主管 {u.manager?.name ?? "—"} · 到職 {format(u.hireDate, "yyyy-MM-dd")}
+                  </div>
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-sm">
             <thead className="bg-white/50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr>
@@ -86,8 +122,8 @@ export default async function AdminUsersPage() {
 }
 
 function Th({ children }: { children: React.ReactNode }) {
-  return <th className="px-4 py-3 font-medium">{children}</th>;
+  return <th className="whitespace-nowrap px-4 py-3 font-medium">{children}</th>;
 }
 function Td({ children }: { children: React.ReactNode }) {
-  return <td className="px-4 py-3.5">{children}</td>;
+  return <td className="whitespace-nowrap px-4 py-3.5">{children}</td>;
 }
