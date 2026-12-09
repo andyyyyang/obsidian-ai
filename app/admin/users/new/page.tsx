@@ -13,7 +13,7 @@ export default async function NewUserPage() {
 
   return (
     <main className="mx-auto max-w-2xl px-6 py-10">
-      <PageHeader title="新增員工" back={{ href: "/admin/users", label: "回員工列表" }} />
+      <PageHeader title="新增員工" back={{ href: "/manage", label: "回員工列表" }} />
       <NewUserForm managers={managers} />
     </main>
   );
