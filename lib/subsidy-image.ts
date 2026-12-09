@@ -6,6 +6,8 @@ export type SubsidyImageRow = {
   name: string;
   resigned: boolean;
   hireDate: string; // yyyy-MM-dd
+  categoryLabel: string; // 正職 / 工讀 / 混合
+  rate: number; // 此人適用的每月補助金額
   seniorityText: string; // "3 年 4 個月"
   months: number; // 含調整後的計算月數
   adjustMonths: number;
@@ -16,18 +18,20 @@ export type SubsidyImageRow = {
 export type SubsidyImageMeta = {
   year: number;
   referenceDate: string; // yyyy-MM-dd
-  ratePerMonth: number;
+  /** 副標題顯示三種類別的金額 */
+  rates: { label: string; amount: number }[];
 };
 
 const FONT = '"PingFang TC","Noto Sans TC","Microsoft JhengHei","Heiti TC",sans-serif';
 const COLUMNS = [
   { key: "name", title: "姓名", width: 130 },
-  { key: "hire", title: "到職日", width: 150 },
+  { key: "category", title: "類別", width: 90 },
+  { key: "hire", title: "到職日", width: 140 },
   { key: "seniority", title: "年資總計", width: 150 },
-  { key: "months", title: "計算月數", width: 110 },
-  { key: "rate", title: "每月補助金額", width: 140 },
-  { key: "bonus", title: "補助獎金", width: 150 },
-  { key: "note", title: "備註", width: 280 },
+  { key: "months", title: "計算月數", width: 105 },
+  { key: "rate", title: "每月補助金額", width: 135 },
+  { key: "bonus", title: "補助獎金", width: 140 },
+  { key: "note", title: "備註", width: 260 },
 ] as const;
 
 const money = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -68,7 +72,7 @@ export function renderSubsidyImage(rows: SubsidyImageRow[], meta: SubsidyImageMe
   ctx.font = `400 15px ${FONT}`;
   ctx.fillStyle = "#555555";
   ctx.fillText(
-    `年資以 ${dotted(meta.referenceDate)} 計算　·　每月補助金額 ${money(meta.ratePerMonth)}　·　補助獎金 = 計算月數 × 每月補助金額`,
+    `年資以 ${dotted(meta.referenceDate)} 計算　·　每月補助金額　${meta.rates.map((r) => `${r.label} ${money(r.amount)}`).join("　")}　·　補助獎金 = 計算月數 × 每月補助金額`,
     margin,
     margin + 66,
   );
@@ -94,10 +98,11 @@ export function renderSubsidyImage(rows: SubsidyImageRow[], meta: SubsidyImageMe
     const y = y0 + headH + i * rowH;
     const cells = [
       r.resigned ? `${r.name}（離職）` : r.name,
+      r.categoryLabel,
       dotted(r.hireDate),
       r.seniorityText,
       r.adjustMonths ? `${r.months}（${r.adjustMonths > 0 ? "+" : ""}${r.adjustMonths}）` : String(r.months),
-      money(meta.ratePerMonth),
+      money(r.rate),
       money(r.bonus),
       r.note,
     ];
@@ -120,8 +125,8 @@ export function renderSubsidyImage(rows: SubsidyImageRow[], meta: SubsidyImageMe
   ctx.font = `700 17px ${FONT}`;
   ctx.textAlign = "center";
   ctx.fillText("合計", x0 + COLUMNS[0].width / 2, ty + rowH / 2);
-  const bonusX = x0 + COLUMNS.slice(0, 5).reduce((s, c) => s + c.width, 0);
-  ctx.fillText(money(total), bonusX + COLUMNS[5].width / 2, ty + rowH / 2);
+  const bonusX = x0 + COLUMNS.slice(0, 6).reduce((s, c) => s + c.width, 0);
+  ctx.fillText(money(total), bonusX + COLUMNS[6].width / 2, ty + rowH / 2);
 
   // 格線
   ctx.strokeStyle = "#c9ccd1";

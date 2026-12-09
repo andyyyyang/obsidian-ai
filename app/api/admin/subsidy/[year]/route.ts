@@ -8,20 +8,25 @@ export const dynamic = "force-dynamic";
 
 const schema = z.object({
   referenceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  ratePerMonth: z.number().min(0).max(10_000_000),
+  rates: z.object({
+    FULL_TIME: z.number().min(0).max(10_000_000),
+    PART_TIME: z.number().min(0).max(10_000_000),
+    MIXED: z.number().min(0).max(10_000_000),
+  }),
   // 只送有調整或備註的人；沒送的人視為「無調整、無備註」
   entries: z
     .array(
       z.object({
         userId: z.string().min(1),
         adjustMonths: z.number().int().min(-600).max(600),
+        category: z.enum(["FULL_TIME", "PART_TIME", "MIXED"]).nullable(),
         note: z.string().max(200).nullable(),
       }),
     )
     .max(1000),
 });
 
-/** 儲存某年度的資歷補助設定（基準日、每月補助金額、每人調整與備註）。僅 HR。 */
+/** 儲存某年度的資歷補助設定（基準日、三種類別的每月補助金額、每人類別 / 調整 / 備註）。僅 HR。 */
 export async function PUT(req: Request, ctx: { params: Promise<{ year: string }> }) {
   const session = await getSession();
   if (!session.userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -35,11 +40,11 @@ export async function PUT(req: Request, ctx: { params: Promise<{ year: string }>
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "輸入格式有誤" }, { status: 400 });
   }
-  const { referenceDate, ratePerMonth, entries } = parsed.data;
+  const { referenceDate, rates, entries } = parsed.data;
   const refDate = parseDateInput(referenceDate);
   if (isNaN(refDate.getTime())) return NextResponse.json({ error: "基準日格式有誤" }, { status: 400 });
 
-  const kept = entries.filter((e) => e.adjustMonths !== 0 || (e.note ?? "").trim() !== "");
+  const kept = entries.filter((e) => e.adjustMonths !== 0 || e.category !== null || (e.note ?? "").trim() !== "");
   const users = await prisma.user.findMany({
     where: { id: { in: kept.map((e) => e.userId) } },
     select: { id: true },
@@ -51,8 +56,8 @@ export async function PUT(req: Request, ctx: { params: Promise<{ year: string }>
   await prisma.$transaction(async (tx) => {
     const plan = await tx.seniorityBonusPlan.upsert({
       where: { year },
-      update: { referenceDate: refDate, ratePerMonth },
-      create: { year, referenceDate: refDate, ratePerMonth },
+      update: { referenceDate: refDate, rateFullTime: rates.FULL_TIME, ratePartTime: rates.PART_TIME, rateMixed: rates.MIXED },
+      create: { year, referenceDate: refDate, rateFullTime: rates.FULL_TIME, ratePartTime: rates.PART_TIME, rateMixed: rates.MIXED },
     });
     await tx.seniorityBonusEntry.deleteMany({ where: { planId: plan.id } });
     if (kept.length > 0) {
@@ -61,6 +66,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ year: string }>
           planId: plan.id,
           userId: e.userId,
           adjustMonths: e.adjustMonths,
+          category: e.category,
           note: (e.note ?? "").trim() || null,
         })),
       });
@@ -69,7 +75,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ year: string }>
 
   await logAudit(session.userId, "SUBSIDY_SAVED", "SeniorityBonusPlan", String(year), {
     referenceDate,
-    ratePerMonth,
+    rates,
     entries: kept.length,
   });
   return NextResponse.json({ ok: true });
