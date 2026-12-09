@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/session";
+import { getSession, invalidateSessionUser } from "@/lib/session";
 import { logAudit } from "@/lib/leave-actions";
 import { guardLifecycle } from "@/lib/user-lifecycle";
 
@@ -67,6 +67,7 @@ export async function DELETE(
     prisma.user.delete({ where: { id } }),
   ]);
 
+  invalidateSessionUser(id);
   await logAudit(session.userId, "USER_DELETED", "User", id, { name: target.name });
 
   return NextResponse.json({ ok: true });

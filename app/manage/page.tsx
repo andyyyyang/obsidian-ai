@@ -1,8 +1,7 @@
 import { LeaveStatus } from "@prisma/client";
 import { getSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { getBalances } from "@/lib/balance";
-import { findPendingPayouts } from "@/lib/payout";
+import { computeStandings, standingSelect } from "@/lib/standings";
 import Link from "next/link";
 import { GlassCard } from "@/components/glass-card";
 import { Button } from "@/components/ui/button";
@@ -26,18 +25,13 @@ export default async function ManageHome({
   const subs = await prisma.user.findMany({
       where,
       orderBy: { employeeNo: "asc" },
+      // 列表欄位 + 計算特休現況需要的欄位，一次查出（關聯用 join，不另外多打一趟）
       select: {
-        id: true,
-        employeeNo: true,
-        name: true,
+        ...standingSelect,
         email: true,
         role: true,
-        department: true,
         jobTitle: true,
         employmentType: true,
-        hireDate: true,
-        active: true,
-        annualLeaveEnabled: true,
         archivedAt: true,
       },
     });
@@ -46,10 +40,10 @@ export default async function ManageHome({
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
 
-  // 全部員工的餘額 / 待審 / 本月已用各只打一次 DB（過去是每人 5~6 次）
+  // 餘額 + 折發共用同一批資料；待審件數、本月已用各一個 groupBy；三者平行
   const ids = subs.map((u) => u.id);
-  const [balances, pendingGroups, monthGroups, payouts] = await Promise.all([
-    getBalances(ids),
+  const [standings, pendingGroups, monthGroups] = await Promise.all([
+    computeStandings(subs, now),
     prisma.leaveRequest.groupBy({
       by: ["requesterId"],
       where: { requesterId: { in: ids }, status: LeaveStatus.PENDING },
@@ -64,14 +58,12 @@ export default async function ManageHome({
       },
       _sum: { days: true },
     }),
-    isAdmin ? findPendingPayouts(now) : Promise.resolve([]),
   ]);
-  const payoutMap = new Map(payouts.map((p) => [p.userId, p.unusedDays]));
   const pendingMap = new Map(pendingGroups.map((g) => [g.requesterId, g._count._all]));
   const monthMap = new Map(monthGroups.map((g) => [g.requesterId, g._sum.days ?? 0]));
 
   const rows: SubordinateRow[] = subs.map((u) => {
-    const bal = balances.get(u.id)!;
+    const { balance: bal, payout } = standings.get(u.id)!;
     return {
       id: u.id,
       employeeNo: u.employeeNo,
@@ -95,7 +87,7 @@ export default async function ManageHome({
         yearEnd: bal.year?.end.toISOString() ?? null,
         annualLeaveEnabled: bal.annualLeaveEnabled,
       },
-      payoutPending: payoutMap.get(u.id) ?? null,
+      payoutPending: isAdmin ? (payout?.unusedDays ?? null) : null,
       pendingCount: pendingMap.get(u.id) ?? 0,
       thisMonthUsed: monthMap.get(u.id) ?? 0,
     };

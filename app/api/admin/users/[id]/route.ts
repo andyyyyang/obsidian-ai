@@ -3,7 +3,7 @@ import { z } from "zod";
 import * as bcrypt from "@node-rs/bcrypt";
 import { EmploymentType, Gender, MaritalStatus, Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/session";
+import { getSession, invalidateSessionUser } from "@/lib/session";
 import { decryptPII, encryptPII } from "@/lib/crypto";
 import { logAudit, parseDateInput } from "@/lib/leave-actions";
 import { activePatch, guardLifecycle } from "@/lib/user-lifecycle";
@@ -196,6 +196,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     }
   });
 
+  invalidateSessionUser(id);
   await logAudit(session!.userId!, "USER_UPDATED", "User", id, {
     fields: { user: Object.keys(userPatch), profile: Object.keys(profilePatch) },
   });
