@@ -570,7 +570,9 @@ model SeniorityBonusPlan {
   id            String   @id @default(cuid())
   year          Int      @unique
   referenceDate DateTime              // 年資計算基準日（例如當年 1/1）
-  ratePerMonth  Float                 // 每個月年資的補助金額
+  rateFullTime  Float    @default(0)  // 每月補助金額：正職
+  ratePartTime  Float    @default(0)  // 每月補助金額：工讀（兼職 / 實習）
+  rateMixed     Float    @default(0)  // 每月補助金額：混合（工讀與正職都有）
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -584,7 +586,14 @@ model SeniorityBonusEntry {
   userId       String
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   adjustMonths Int      @default(0)   // 年資調整（月），可為負（例如中間離職空窗）
+  category     SubsidyCategory?       // 手動指定類別；null = 依任職紀錄自動判定
   note         String?
 
   @@unique([planId, userId])
+}
+
+enum SubsidyCategory {
+  FULL_TIME  // 正職
+  PART_TIME  // 工讀
+  MIXED      // 混合（工讀與正職都有）
 }
