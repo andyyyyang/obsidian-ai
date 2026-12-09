@@ -3,8 +3,7 @@ import { addMonths, endOfMonth, format, startOfMonth } from "date-fns";
 import { AlertTriangle, ArrowUpRight, Cake, CalendarRange, TrendingUp } from "lucide-react";
 import { LeaveStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getBalances } from "@/lib/balance";
-import { findPendingPayouts } from "@/lib/payout";
+import { computeStandings, standingSelect } from "@/lib/standings";
 import { getUpcomingBirthdays, getUpcomingAnniversaries } from "@/lib/widgets";
 import { GlassCard } from "@/components/glass-card";
 import { Avatar } from "@/components/avatar";
@@ -15,23 +14,21 @@ export const dynamic = "force-dynamic";
 
 async function getMonthlyApproved(): Promise<{ month: string; days: number }[]> {
   const now = new Date();
-  const months: { start: Date; end: Date; label: string }[] = [];
-  for (let i = 5; i >= 0; i--) {
-    const start = startOfMonth(addMonths(now, -i));
-    const end = startOfMonth(addMonths(start, 1));
-    months.push({ start, end, label: format(start, "yyyy-MM") });
+  const first = startOfMonth(addMonths(now, -5));
+  // 一個查詢撈出近 6 個月已核准的請假，在記憶體依起始日歸月份（原本是每個月各打一次）
+  const requests = await prisma.leaveRequest.findMany({
+    where: { status: LeaveStatus.APPROVED, startDate: { gte: first, lt: startOfMonth(addMonths(now, 1)) } },
+    select: { startDate: true, days: true },
+  });
+  const totals = new Map<string, number>();
+  for (const r of requests) {
+    const key = format(r.startDate, "yyyy-MM");
+    totals.set(key, (totals.get(key) ?? 0) + r.days);
   }
-
-  const results = await Promise.all(
-    months.map(async (m) => {
-      const agg = await prisma.leaveRequest.aggregate({
-        where: { status: LeaveStatus.APPROVED, startDate: { gte: m.start, lt: m.end } },
-        _sum: { days: true },
-      });
-      return { month: m.label.slice(5), days: agg._sum.days ?? 0 };
-    }),
-  );
-  return results;
+  return Array.from({ length: 6 }, (_, i) => {
+    const key = format(addMonths(first, i), "yyyy-MM");
+    return { month: key.slice(5), days: totals.get(key) ?? 0 };
+  });
 }
 
 async function getDeptBreakdown(): Promise<{ department: string; days: number }[]> {
@@ -69,9 +66,7 @@ export default async function AdminHome() {
   ] = await Promise.all([
     prisma.user.count({ where: { active: true } }),
     prisma.leaveRequest.count({ where: { status: LeaveStatus.PENDING } }),
-    prisma.user.findMany({
-      select: { id: true, name: true, department: true, active: true },
-    }),
+    prisma.user.findMany({ select: standingSelect }),
     prisma.leavePayout.count(),
     getMonthlyApproved(),
     getDeptBreakdown(),
@@ -96,18 +91,12 @@ export default async function AdminHome() {
   // 計算待結算折發 + 剩餘天數警示（批次查詢，不再每人各打一輪 DB）
   const lowRemaining: { id: string; name: string; department: string | null; remaining: number; entitlement: number }[] = [];
   const activeUsers = allUsers.filter((u) => u.active);
-  const [pendingPayouts, balances] = await Promise.all([
-    findPendingPayouts(now),
-    getBalances(
-      activeUsers.map((u) => u.id),
-      now,
-    ),
-  ]);
-  const pendingPayout = pendingPayouts.length;
+  const standings = await computeStandings(activeUsers, now);
+  const pendingPayout = activeUsers.filter((u) => standings.get(u.id)?.payout).length;
 
   for (const u of activeUsers) {
     // 剩餘天數警示：剩餘 >= 10 天且離週期結束 < 60 天的人需要安排折發
-    const balance = balances.get(u.id);
+    const balance = standings.get(u.id)?.balance;
     if (balance && balance.year && balance.annualLeaveEnabled) {
       const daysToEnd = (balance.year.end.getTime() - now.getTime()) / 86400000;
       if (daysToEnd < 60 && balance.remaining >= 10) {

@@ -5,12 +5,11 @@ import { differenceInDays, format } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/session";
 import { decryptPII } from "@/lib/crypto";
-import { getBalance } from "@/lib/balance";
+import { computeStandings } from "@/lib/standings";
 import { seniorityAnchor } from "@/lib/cycle";
 import { getCurrentAnniversaryYear } from "@/lib/leave";
 import { formatService } from "@/lib/service";
 import { logAudit } from "@/lib/leave-actions";
-import { findPendingPayouts } from "@/lib/payout";
 import { GlassCard } from "@/components/glass-card";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
@@ -41,20 +40,16 @@ export default async function StaffPage({
   const { id } = await params;
   const { tab } = await searchParams;
 
-  const user = await prisma.user.findUnique({
-    where: { id },
-    include: {
-      profile: true,
-      manager: { select: { id: true, name: true } },
-      employmentPeriods: { orderBy: { startDate: "asc" } },
-    },
-  });
-  if (!user) notFound();
-  if (!isAdmin && user.managerId !== session.userId) redirect("/manage");
-
-  const now = new Date();
-  const [balance, managers, pendingPayouts, payoutHistory, admins] = await Promise.all([
-    getBalance(id),
+  // 只依賴 id 的查詢與員工本人一起平行發出（關聯用 join，一個查詢帶出）；權限檢查在拿到結果後
+  const [user, managers, payoutHistory, allAdjustments, admins] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id },
+      include: {
+        profile: true,
+        manager: { select: { id: true, name: true } },
+        employmentPeriods: { orderBy: { startDate: "asc" } },
+      },
+    }),
     isAdmin
       ? prisma.user.findMany({
           where: { role: { in: ["MANAGER", "ADMIN"] }, active: true, NOT: { id } },
@@ -62,24 +57,25 @@ export default async function StaffPage({
           orderBy: { employeeNo: "asc" },
         })
       : Promise.resolve([]),
-    isAdmin ? findPendingPayouts(now) : Promise.resolve([]),
     prisma.leavePayout.findMany({ where: { userId: id }, orderBy: { processedAt: "desc" }, take: 5 }),
+    prisma.balanceAdjustment.findMany({ where: { userId: id }, orderBy: { createdAt: "desc" } }),
     prisma.user.findMany({ where: { role: { in: ["ADMIN", "MANAGER"] } }, select: { id: true, name: true } }),
   ]);
+  if (!user) notFound();
+  if (!isAdmin && user.managerId !== session.userId) redirect("/manage");
 
   if (isAdmin) {
     const actorId = session.userId;
     after(() => logAudit(actorId, "PII_VIEWED", "User", id));
   }
 
+  // 餘額與上一週期折發用同一批資料，只算這一個人（不再為了找一個人而算全公司的折發）
+  const now = new Date();
+  const { balance, payout: myPayout } = (await computeStandings([user], now)).get(id)!;
   const adjustments = balance.year
-    ? await prisma.balanceAdjustment.findMany({
-        where: { userId: id, anniversaryYearStart: balance.year.start },
-        orderBy: { createdAt: "desc" },
-      })
+    ? allAdjustments.filter((a) => a.anniversaryYearStart.getTime() === balance.year!.start.getTime())
     : [];
   const adminName = new Map(admins.map((a) => [a.id, a.name]));
-  const myPayout = pendingPayouts.find((p) => p.userId === id) ?? null;
 
   const periods = user.employmentPeriods;
   const anchor = seniorityAnchor(

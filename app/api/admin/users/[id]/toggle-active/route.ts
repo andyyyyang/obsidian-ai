@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/session";
+import { getSession, invalidateSessionUser } from "@/lib/session";
 import { logAudit } from "@/lib/leave-actions";
 import { activePatch, guardLifecycle } from "@/lib/user-lifecycle";
 
@@ -35,6 +35,7 @@ export async function POST(
     select: { id: true, active: true, name: true },
   });
 
+  invalidateSessionUser(id);
   await logAudit(session.userId, parsed.data.active ? "USER_ACTIVATED" : "USER_DEACTIVATED", "User", id);
 
   return NextResponse.json({ ok: true, user });
