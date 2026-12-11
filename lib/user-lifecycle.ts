@@ -23,7 +23,7 @@ export async function guardLifecycle(
 ): Promise<string | null> {
   const target = await prisma.user.findUnique({
     where: { id: targetId },
-    select: { role: true, active: true },
+    select: { role: true, active: true, subsidyAccess: true },
   });
   if (!target) return "員工不存在";
 
@@ -34,6 +34,16 @@ export async function guardLifecycle(
   // 這同時保證系統永遠至少有一位在職 HR，不需要另外計算「最後一位」。
   if (targetId === actorId && (losesAccess || demotes)) {
     return "不能對自己執行這個操作（停用、刪除或降低自己的權限）";
+  }
+
+  // 資歷補助的唯一檢視者不能被停用 / 刪除 / 降權，否則鎖會被釋放、變成任何 HR 都能重新認領
+  if (target.subsidyAccess && (losesAccess || demotes)) {
+    const otherHolders = await prisma.user.count({
+      where: { subsidyAccess: true, active: true, role: "ADMIN", id: { not: targetId } },
+    });
+    if (otherHolders === 0) {
+      return "此帳號是「資歷補助」唯一的檢視者，請先到資歷補助頁指定另一位，再執行這個操作";
+    }
   }
 
   return null;
