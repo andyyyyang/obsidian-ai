@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { Eye, Image as ImageIcon, Printer } from "lucide-react";
+import { Eye, FileText, Image as ImageIcon, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader } from "@/components/ui/dialog";
@@ -20,13 +20,14 @@ import {
   type SubsidyPayment,
   type SubsidyPeriod,
 } from "@/lib/seniority";
-import { canvasToBlob, printImage, renderTable, type TableSpec } from "@/lib/subsidy-image";
+import { canvasToBlob, canvasesToPdf, printImages, renderSheet, sheetOrientation, type Sheet, type TableSpec } from "@/lib/subsidy-image";
 
 type Person = {
   id: string;
   name: string;
   employeeNo: string;
   hireDate: string;
+  department: string;
   active: boolean;
   autoCategory: SubsidyCategory;
   periods: SubsidyPeriod[];
@@ -86,12 +87,12 @@ export function SubsidyClient({
   const [notes, setNotes] = useState<Record<string, string>>(() => Object.fromEntries(entries.filter((e) => e.note).map((e) => [e.userId, e.note])));
   const [output, setOutput] = useState<"subsidy" | "intent" | "paid" | "installment">("subsidy");
   const [saving, setSaving] = useState(false);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string[] | null>(null);
 
   const rateNum = { FULL_TIME: Number(rates.FULL_TIME) || 0, PART_TIME: Number(rates.PART_TIME) || 0 };
   const trip = Math.max(0, Number(tripCost) || 0);
-  const defaultInst = Math.min(12, Math.max(1, Math.trunc(Number(instCount)) || 3));
-  const instOf = (id: string) => Math.min(12, Math.max(1, toInt(insts[id]) ?? defaultInst));
+  const defaultInst = Math.min(6, Math.max(1, Math.trunc(Number(instCount)) || 3));
+  const instOf = (id: string) => Math.min(6, Math.max(1, toInt(insts[id]) ?? defaultInst));
   const refDate = useMemo(() => new Date(`${referenceDate}T00:00:00`), [referenceDate]);
   const validRef = !isNaN(refDate.getTime());
 
@@ -177,57 +178,45 @@ export function SubsidyClient({
   const titleOf = () =>
     ({ subsidy: `${year} 年度資歷補助`, intent: `${year} 年度旅遊意願表`, paid: `${year} 年度旅遊費用｜一次付清表`, installment: `${year} 年度旅遊費用｜分期付款表` })[output];
 
-  function buildSpec(): TableSpec {
+  function buildSheet(): Sheet {
     if (output === "paid") {
       const list = rows.filter((r) => intent[r.p.id] === "YES" && payment[r.p.id] === "ONE_TIME");
       return {
-        title: titleOf(),
-        subtitle: `選擇一次付清者　·　共 ${list.length} 人　·　應收合計 ${money(list.reduce((t, r) => t + r.calc.payable, 0))}　·　付款後請勾選「已付清」並填寫日期`,
-        columns: [
-          { title: "姓名", width: 140 },
-          { title: "旅遊金額", width: 120 },
-          { title: "公司補助", width: 120 },
-          { title: "應付金額", width: 130 },
-          { title: "已付清", width: 130 },
-          { title: "付款日期", width: 190 },
-          { title: "收款簽名", width: 240 },
-        ],
-        boldColumns: [0, 3],
-        rowHeight: 60,
-        rows: list.map((r) => ({
+        kind: "receipt",
+        year,
+        people: list.map((r) => ({
+          name: r.p.name,
+          employeeNo: r.p.employeeNo,
+          department: r.p.department,
+          hireDate: r.p.hireDate,
+          trip,
+          subsidy: r.calc.subsidy,
+          payable: r.calc.payable,
           muted: !r.p.active,
-          cells: [r.p.active ? r.p.name : `${r.p.name}（離職）`, trip ? money(trip) : "—", trip ? money(r.calc.subsidy) : "—", trip ? money(r.calc.payable) : "—", { boxes: [{ label: "已付清", checked: false }] }, "", ""],
         })),
-        total: ["合計", "", "", money(list.reduce((t, r) => t + r.calc.payable, 0)), "", "", ""],
       };
     }
     if (output === "installment") {
       const list = rows.filter((r) => intent[r.p.id] === "YES" && payment[r.p.id] === "INSTALLMENT");
-      const maxN = Math.max(1, ...list.map((r) => instOf(r.p.id)));
-      const plans = list.map((r) => splitInstallments(r.calc.payable, instOf(r.p.id)));
       return {
+        kind: "installment",
         title: titleOf(),
-        subtitle: `選擇分期者　·　共 ${list.length} 人　·　每月一期，餘數分攤在前面幾期　·　每期繳款後請勾選`,
-        columns: [
-          { title: "姓名", width: 130 },
-          { title: "應付總額", width: 120 },
-          { title: "期數", width: 70 },
-          ...Array.from({ length: maxN }, (_, i) => ({ title: `第 ${i + 1} 期`, width: 125 })),
-        ],
-        boldColumns: [0, 1],
-        rowHeight: 60,
-        rows: list.map((r, idx) => ({
+        subtitle: `選擇分期者　·　共 ${list.length} 人　·　應收合計 ${money(list.reduce((t, r) => t + r.calc.payable, 0))}　·　每月一期、最多 6 期　·　收款時填付款日期並由簽收人簽名`,
+        people: list.map((r) => ({
+          name: r.p.name,
+          employeeNo: r.p.employeeNo,
+          department: r.p.department,
+          hireDate: r.p.hireDate,
+          total: r.calc.payable,
+          amounts: splitInstallments(r.calc.payable, instOf(r.p.id)),
           muted: !r.p.active,
-          cells: [
-            r.p.active ? r.p.name : `${r.p.name}（離職）`,
-            trip ? money(r.calc.payable) : "—",
-            String(plans[idx].length),
-            ...Array.from({ length: maxN }, (_, i) => (i < plans[idx].length ? { boxes: [{ label: money(plans[idx][i]), checked: false }] } : "")),
-          ],
         })),
-        total: ["合計", money(list.reduce((t, r) => t + r.calc.payable, 0)), "", ...Array.from({ length: maxN }, (_, i) => money(plans.reduce((t, p) => t + (p[i] ?? 0), 0)))],
       };
     }
+    return { kind: "table", spec: buildSpec() };
+  }
+
+  function buildSpec(): TableSpec {
     if (output === "intent") {
       return {
         title: titleOf(),
@@ -291,20 +280,32 @@ export function SubsidyClient({
       total: ["合計", "", "", "", "", "", money(totals.bonus), trip ? money(totals.subsidy) : "", trip ? money(totals.payable) : "", ""],
     };
   }
-  const canvas = () => renderTable(buildSpec());
+  const pages = () => renderSheet(buildSheet());
   const filename = `${{ subsidy: "seniority-subsidy", intent: "trip-intent", paid: "trip-paid", installment: "trip-installment" }[output]}-${year}.png`;
 
-  async function download() {
-    if (!validRef) return toast.error("請填寫正確的計算基準日");
-    const blob = await canvasToBlob(canvas());
+  function saveBlob(blob: Blob, name: string) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = filename; // 檔名用 ASCII：部分瀏覽器遇到中文檔名會丟掉整個名稱
+    a.download = name; // 檔名用 ASCII：部分瀏覽器遇到中文檔名會丟掉整個名稱
     document.body.appendChild(a); // iOS Safari 需要連結在文件中才會觸發下載
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  async function download() {
+    if (!validRef) return toast.error("請填寫正確的計算基準日");
+    const list = pages();
+    for (let i = 0; i < list.length; i++) {
+      saveBlob(await canvasToBlob(list[i]), list.length > 1 ? filename.replace(".png", `-p${i + 1}.png`) : filename);
+      if (i < list.length - 1) await new Promise((r) => setTimeout(r, 400));
+    }
+  }
+
+  async function downloadPdf() {
+    if (!validRef) return toast.error("請填寫正確的計算基準日");
+    saveBlob(await canvasesToPdf(pages()), filename.replace(".png", ".pdf"));
   }
 
   return (
@@ -338,8 +339,8 @@ export function SubsidyClient({
           <Field label="工讀：每月補助金額（元）">
             <input type="number" inputMode="decimal" min={0} value={rates.PART_TIME} onChange={(e) => setRates((r) => ({ ...r, PART_TIME: e.target.value }))} aria-label="工讀每月補助金額" className="input" />
           </Field>
-          <Field label="分期付款預設期數（每月一期）">
-            <input type="number" inputMode="numeric" min={1} max={12} value={instCount} onChange={(e) => setInstCount(e.target.value)} aria-label="分期預設期數" className="input" />
+          <Field label="分期付款預設期數（最多 6 期）">
+            <input type="number" inputMode="numeric" min={1} max={6} value={instCount} onChange={(e) => setInstCount(e.target.value)} aria-label="分期預設期數" className="input" />
           </Field>
           <Field label="旅遊金額（改期後，每人，元）">
             <input type="number" inputMode="decimal" min={0} value={tripCost} onChange={(e) => setTripCost(e.target.value)} placeholder="例如 27000" aria-label="旅遊金額" className="input" />
@@ -429,7 +430,7 @@ export function SubsidyClient({
                     </select>
                     {intent[id] === "YES" && payment[id] === "INSTALLMENT" && (
                       <span className="ml-1.5 inline-flex items-center gap-1 text-xs text-slate-500">
-                        <input type="number" min={1} max={12} step={1} value={insts[id] ?? ""} onChange={(e) => setInsts((m) => ({ ...m, [id]: e.target.value }))} placeholder={String(defaultInst)} aria-label={`${r.p.name} 分期期數`} className="input w-14 py-1.5 text-xs" />
+                        <input type="number" min={1} max={6} step={1} value={insts[id] ?? ""} onChange={(e) => setInsts((m) => ({ ...m, [id]: e.target.value }))} placeholder={String(defaultInst)} aria-label={`${r.p.name} 分期期數`} className="input w-14 py-1.5 text-xs" />
                         期
                       </span>
                     )}
@@ -485,13 +486,16 @@ export function SubsidyClient({
           ))}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button variant="ghost" onClick={() => validRef && setPreview(canvas().toDataURL("image/png"))} icon={<Eye className="h-4 w-4" />}>
+          <Button variant="ghost" onClick={() => validRef && setPreview(pages().map((c) => c.toDataURL("image/jpeg", 0.85)))} icon={<Eye className="h-4 w-4" />}>
             預覽圖片
+          </Button>
+          <Button variant="ghost" onClick={downloadPdf} icon={<FileText className="h-4 w-4" />}>
+            下載 PDF
           </Button>
           <Button variant="ghost" onClick={download} icon={<ImageIcon className="h-4 w-4" />}>
             下載圖片
           </Button>
-          <Button variant="ghost" onClick={() => validRef && printImage(canvas().toDataURL("image/png"))} icon={<Printer className="h-4 w-4" />}>
+          <Button variant="ghost" onClick={() => validRef && printImages(pages().map((c) => c.toDataURL("image/jpeg", 0.92)), sheetOrientation(buildSheet()))} icon={<Printer className="h-4 w-4" />}>
             列印
           </Button>
           <SubmitButton type="button" pending={saving} loadingText="儲存中…" onClick={save}>
@@ -501,9 +505,15 @@ export function SubsidyClient({
       </div>
 
       <Dialog open={preview !== null} onClose={() => setPreview(null)} variant="center" maxWidth="xl" className="sm:max-w-3xl">
-        <DialogHeader title={titleOf()} subtitle="這張圖就是下載與列印的內容" onClose={() => setPreview(null)} />
+        <DialogHeader title={titleOf()} subtitle="A4 紙張大小，這就是下載與列印的內容" onClose={() => setPreview(null)} />
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {preview && <img src={preview} alt={titleOf()} className="w-full rounded-xl border border-slate-200" />}
+        {preview && (
+          <div className="space-y-3">
+            {preview.map((src, i) => (
+              <img key={i} src={src} alt={i === 0 ? titleOf() : `${titleOf()} 第 ${i + 1} 頁`} className="w-full rounded-xl border border-slate-200" />
+            ))}
+          </div>
+        )}
       </Dialog>
     </div>
   );

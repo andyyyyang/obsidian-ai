@@ -10,7 +10,7 @@ const months = z.number().int().min(0).max(600).nullable();
 const schema = z.object({
   referenceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   tripCost: z.number().min(0).max(100_000_000),
-  installmentCount: z.number().int().min(1).max(12).default(3),
+  installmentCount: z.number().int().min(1).max(6).default(3),
   rates: z.object({
     FULL_TIME: z.number().min(0).max(10_000_000),
     PART_TIME: z.number().min(0).max(10_000_000),
@@ -26,7 +26,7 @@ const schema = z.object({
         ptMonths: months,
         intent: z.enum(["YES", "NO"]).nullable(),
         payment: z.enum(["ONE_TIME", "INSTALLMENT"]).nullable(),
-        installments: z.number().int().min(1).max(12).nullable().default(null),
+        installments: z.number().int().min(1).max(6).nullable().default(null),
         note: z.string().max(200).nullable(),
       }),
     )
