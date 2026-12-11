@@ -70,6 +70,27 @@ const SERIF = '"Cormorant Garamond","Songti TC","Noto Serif TC","PMingLiU",serif
 const A4_LONG = 3508;
 const A4_SHORT = 2480;
 
+/** 一次付清、分期表單共用的報名備註 */
+export const SIGNUP_NOTE = "備註：已確定報名行程，報名後無法退訂；若有人為因素或離職退訂，須全額負擔，公司補助也會一併取消。";
+
+/** 依寬度換行畫字（中文逐字換行），回傳畫了幾行 */
+function wrapText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lineH: number): number {
+  let line = "";
+  let n = 0;
+  for (const ch of text) {
+    if (ctx.measureText(line + ch).width > maxW && line) {
+      ctx.fillText(line, x, y + n * lineH);
+      line = ch;
+      n++;
+    } else line += ch;
+  }
+  if (line) {
+    ctx.fillText(line, x, y + n * lineH);
+    n++;
+  }
+  return n;
+}
+
 const money = (n: number) => Math.round(n).toLocaleString("en-US");
 
 function drawBoxes(ctx: CanvasRenderingContext2D, items: BoxItem[], cx: number, cy: number) {
@@ -273,6 +294,7 @@ function renderInstallmentPages(sheet: Extract<Sheet, { kind: "installment" }>):
   const margin = 40;
   const tableW = W - margin * 2;
   const footH = 40;
+  const noteH = 50;
   const colW = [64, 130, 180, 92, tableW - 64 - 130 - 180 - 92];
   const cols = ["期別", "應付金額", "付款日期", "已收款", "簽收人簽名"];
   const infoH = 108;
@@ -289,7 +311,7 @@ function renderInstallmentPages(sheet: Extract<Sheet, { kind: "installment" }>):
   let top = firstTop;
   for (const p of sheet.people) {
     const bh = blockH(p.amounts.length);
-    if (cur.length > 0 && used + bh > H - margin - footH - top) {
+    if (cur.length > 0 && used + bh > H - margin - footH - noteH - top) {
       pages.push(cur);
       cur = [];
       used = 0;
@@ -382,6 +404,10 @@ function renderInstallmentPages(sheet: Extract<Sheet, { kind: "installment" }>):
       ctx.fillRect(margin, y + trH, tableW, 1);
       y += trH + gap;
     }
+    ctx.font = `400 13px ${FONT}`;
+    ctx.fillStyle = C.sub;
+    ctx.textAlign = "left";
+    wrapText(ctx, SIGNUP_NOTE, margin, H - margin - footH - noteH + 18, tableW, 20);
     drawFooter(ctx, W, H, margin, pi + 1, pages.length);
     return canvas;
   });
@@ -541,6 +567,10 @@ function renderReceiptPages(sheet: Extract<Sheet, { kind: "receipt" }>): HTMLCan
         ctx.fillText("收款經手人簽章", margin + 360, sy + 42);
         ctx.fillText("本收據請妥善保管。", margin, sy + 42);
       }
+      ctx.font = `400 13px ${FONT}`;
+      ctx.fillStyle = C.sub;
+      ctx.textAlign = "left";
+      wrapText(ctx, SIGNUP_NOTE, margin, sy + 74, innerW, 20);
     });
     // 裁切線
     const cutY = margin + halfH + 4;

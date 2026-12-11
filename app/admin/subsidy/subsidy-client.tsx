@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Eye, FileText, Image as ImageIcon, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -125,44 +125,100 @@ export function SubsidyClient({
     { bonus: 0, subsidy: 0, payable: 0 },
   );
 
-  async function save() {
-    if (!validRef) return toast.error("請填寫正確的計算基準日");
-    setSaving(true);
+  // ── 儲存：手動「儲存」與自動儲存共用同一個 PUT；每次都送「目前整份內容」
+  const payloadJson = JSON.stringify({
+    referenceDate,
+    tripCost: trip,
+    installmentCount: defaultInst,
+    rates: rateNum,
+    entries: people.map((p) => {
+      const category = override[p.id] || null;
+      const effective = category ?? p.autoCategory;
+      const isMixed = effective === "MIXED";
+      return {
+        userId: p.id,
+        adjustMonths: isMixed ? 0 : Math.trunc(Number(adjust[p.id]) || 0),
+        category,
+        ftMonths: isMixed ? toInt(ft[p.id]) : null,
+        ptMonths: isMixed ? toInt(pt[p.id]) : null,
+        intent: intent[p.id] || null,
+        payment: intent[p.id] === "YES" ? payment[p.id] || null : null,
+        installments: intent[p.id] === "YES" && payment[p.id] === "INSTALLMENT" ? toInt(insts[p.id]) : null,
+        note: (notes[p.id] ?? "").trim() || null,
+      };
+    }),
+  });
+  const lastSaved = useRef(payloadJson); // 載入時的內容就是基準；沒改動就不會送出
+  const latest = useRef(payloadJson);
+  latest.current = payloadJson;
+  const inFlight = useRef(false);
+  const [autoState, setAutoState] = useState<"idle" | "pending" | "saved" | "error">("idle");
+
+  /** 送出一次；成功回傳 true。同一時間只會有一個請求，避免舊內容蓋掉新內容。 */
+  async function persist(body: string, keepalive = false): Promise<boolean> {
+    while (inFlight.current) await new Promise((r) => setTimeout(r, 150));
+    if (body === lastSaved.current) return true;
+    inFlight.current = true;
     try {
       const res = await fetch(`/api/admin/subsidy/${year}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          referenceDate,
-          tripCost: trip,
-          installmentCount: defaultInst,
-          rates: rateNum,
-          entries: people.map((p) => {
-            const category = override[p.id] || null;
-            const effective = category ?? p.autoCategory;
-            const isMixed = effective === "MIXED";
-            return {
-              userId: p.id,
-              adjustMonths: isMixed ? 0 : Math.trunc(Number(adjust[p.id]) || 0),
-              category,
-              ftMonths: isMixed ? toInt(ft[p.id]) : null,
-              ptMonths: isMixed ? toInt(pt[p.id]) : null,
-              intent: intent[p.id] || null,
-              payment: intent[p.id] === "YES" ? payment[p.id] || null : null,
-              installments: intent[p.id] === "YES" && payment[p.id] === "INSTALLMENT" ? toInt(insts[p.id]) : null,
-              note: (notes[p.id] ?? "").trim() || null,
-            };
-          }),
-        }),
+        body,
+        keepalive,
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) return toast.error(data.error ?? "儲存失敗");
-      toast.success(`已儲存 ${year} 年度資歷補助`);
-      router.refresh();
+      if (!res.ok) {
+        toast.error(data.error ?? "儲存失敗");
+        return false;
+      }
+      lastSaved.current = body;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      inFlight.current = false;
+    }
+  }
+
+  async function save() {
+    if (!validRef) return toast.error("請填寫正確的計算基準日");
+    setSaving(true);
+    try {
+      if (await persist(payloadJson)) {
+        setAutoState("saved");
+        toast.success(`已儲存 ${year} 年度資歷補助`);
+        router.refresh();
+      }
     } finally {
       setSaving(false);
     }
   }
+
+  // 自動儲存：停手 1 秒後存；沒改動（與上次存的一樣）就不送
+  useEffect(() => {
+    if (!validRef || payloadJson === lastSaved.current) return;
+    setAutoState("pending");
+    const t = setTimeout(async () => {
+      setAutoState((await persist(payloadJson)) ? "saved" : "error");
+    }, 1000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payloadJson, validRef]);
+
+  // 離開頁面 / 切到背景前，把還沒存的內容送出去
+  useEffect(() => {
+    const flush = () => {
+      if (validRef && latest.current !== lastSaved.current) void persist(latest.current, true);
+    };
+    const onHide = () => document.visibilityState === "hidden" && flush();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", flush);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [validRef]);
 
   // ── 圖片內容（預覽 / 下載 / 列印共用）
   const monthsText = (r: (typeof rows)[number]) =>
@@ -313,7 +369,11 @@ export function SubsidyClient({
       <div className="glass-strong rounded-3xl p-5 sm:p-6">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Field label="年度">
-            <select value={year} onChange={(e) => router.push(`/admin/subsidy?year=${e.target.value}`)} className="input">
+            <select value={year} onChange={async (e) => {
+                const to = e.target.value;
+                if (validRef) await persist(latest.current);
+                router.push(`/admin/subsidy?year=${to}`);
+              }} className="input">
               {yearOptions.map((y) => (
                 <option key={y} value={y}>
                   {y} 年
@@ -322,7 +382,7 @@ export function SubsidyClient({
             </select>
           </Field>
           <Field label="年資計算基準日">
-            <input type="date" value={referenceDate} onChange={(e) => setReferenceDate(e.target.value)} className="input" />
+            <input type="date" value={referenceDate} onChange={(e) => setReferenceDate(e.target.value)} className="input w-full min-w-0 max-w-full appearance-none" />
           </Field>
           <div className="flex items-end">
             <label className="flex items-center gap-2 pb-2.5 text-sm">
@@ -498,6 +558,9 @@ export function SubsidyClient({
           <Button variant="ghost" onClick={() => validRef && printImages(pages().map((c) => c.toDataURL("image/jpeg", 0.92)), sheetOrientation(buildSheet()))} icon={<Printer className="h-4 w-4" />}>
             列印
           </Button>
+          <span className="text-xs text-slate-500" aria-live="polite">
+            {autoState === "pending" ? "尚未儲存…" : autoState === "saved" ? "已自動儲存" : autoState === "error" ? "自動儲存失敗，請按儲存" : ""}
+          </span>
           <SubmitButton type="button" pending={saving} loadingText="儲存中…" onClick={save}>
             儲存
           </SubmitButton>
