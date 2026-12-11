@@ -60,7 +60,8 @@ const patchSchema = z.object({
   employmentType: z.nativeEnum(EmploymentType).optional(),
   managerId: z.string().nullable().optional(),
   active: z.boolean().optional(),
-  annualLeaveEnabled: z.boolean().optional(),
+  // 特休資格的人工指定；null = 依雇用類型（預設），true / false = 明確指定例外
+  annualLeaveOverride: z.boolean().nullable().optional(),
   // 特休週期起算日（null = 清除，改回自動推算）
   cycleAnchorDate: z
     .string()
@@ -136,7 +137,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (data.employmentType !== undefined) userPatch.employmentType = data.employmentType;
   if (data.managerId !== undefined) userPatch.managerId = data.managerId || null;
   if (data.active !== undefined) Object.assign(userPatch, activePatch(data.active));
-  if (data.annualLeaveEnabled !== undefined) userPatch.annualLeaveEnabled = data.annualLeaveEnabled;
+  if (data.annualLeaveOverride !== undefined) userPatch.annualLeaveOverride = data.annualLeaveOverride;
   if (data.cycleAnchorDate !== undefined) {
     if (data.cycleAnchorDate === null) {
       userPatch.cycleAnchorDate = null;

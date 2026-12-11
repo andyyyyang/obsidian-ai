@@ -7,6 +7,7 @@ import { getSession } from "@/lib/session";
 import { logAudit, parseDateInput } from "@/lib/leave-actions";
 import { countLeaveDays } from "@/lib/leave";
 import { anchorSelect, resolveCycle } from "@/lib/cycle";
+import { annualLeaveEligible } from "@/lib/eligibility";
 import { getBalance } from "@/lib/balance";
 
 const schema = z.object({
@@ -40,7 +41,8 @@ export async function POST(req: Request) {
       name: true,
       managerId: true,
       active: true,
-      annualLeaveEnabled: true,
+      employmentType: true,
+      annualLeaveOverride: true,
       ...anchorSelect,
     },
   });
@@ -48,7 +50,7 @@ export async function POST(req: Request) {
   if (session.role === "MANAGER" && target.managerId !== session.userId) {
     return NextResponse.json({ error: "你不是這位員工的直屬主管" }, { status: 403 });
   }
-  if (!target.annualLeaveEnabled) {
+  if (!annualLeaveEligible(target)) {
     return NextResponse.json(
       { error: `${target.name} 目前不享有特休，無法補登。如需開通請至員工編輯頁勾選「享有特休」。` },
       { status: 400 },

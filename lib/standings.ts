@@ -1,6 +1,7 @@
 import { LeaveStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { anchorSelect, previousCycle, resolveCycle, type AnchorInput } from "@/lib/cycle";
+import { annualLeaveEligible, type EligibilitySource } from "@/lib/eligibility";
 import type { AnniversaryYear } from "@/lib/leave";
 
 /**
@@ -36,13 +37,12 @@ export type PendingPayout = {
 export type Standing = { balance: BalanceSummary; payout: PendingPayout | null };
 
 /** 計算所需的員工資料；呼叫端自己查員工時多帶這幾個欄位即可（見 standingSelect） */
-export type StandingUser = AnchorInput & {
+export type StandingUser = AnchorInput & EligibilitySource & {
   id: string;
   employeeNo: string;
   name: string;
   department: string | null;
   active: boolean;
-  annualLeaveEnabled: boolean;
 };
 
 export const standingSelect = {
@@ -51,7 +51,8 @@ export const standingSelect = {
   name: true,
   department: true,
   active: true,
-  annualLeaveEnabled: true,
+  employmentType: true,
+  annualLeaveOverride: true,
   ...anchorSelect,
 } as const;
 
@@ -78,7 +79,7 @@ export async function computeStandings(
   const cycles = new Map<string, AnniversaryYear>();
   const prevs = new Map<string, NonNullable<ReturnType<typeof previousCycle>>>();
   for (const u of users) {
-    if (u.annualLeaveEnabled) {
+    if (annualLeaveEligible(u)) {
       const year = resolveCycle(u, asOf);
       if (year) cycles.set(u.id, year);
     }
@@ -128,7 +129,7 @@ export async function computeStandings(
 
   for (const u of users) {
     // 餘額
-    let balance: BalanceSummary = { ...EMPTY, annualLeaveEnabled: u.annualLeaveEnabled };
+    let balance: BalanceSummary = { ...EMPTY, annualLeaveEnabled: annualLeaveEligible(u) };
     const year = cycles.get(u.id);
     if (year) {
       const adj = adjustments

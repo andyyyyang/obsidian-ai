@@ -10,6 +10,8 @@ export type SubordinateRow = {
   hireDate: string;
   active: boolean;
   annualLeaveEnabled: boolean;
+  /** HR 手動指定的特休例外：ON = 強制享有但雇用類型預設不享有；OFF = 反之；null = 無例外 */
+  leaveException: "ON" | "OFF" | null;
   archivedAt: string | null;
   balance: {
     entitlement: number;
