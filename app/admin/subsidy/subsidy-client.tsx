@@ -137,7 +137,7 @@ export function SubsidyClient({
       const isMixed = effective === "MIXED";
       return {
         userId: p.id,
-        adjustMonths: isMixed ? 0 : Math.trunc(Number(adjust[p.id]) || 0),
+        adjustMonths: Math.trunc(Number(adjust[p.id]) || 0),
         category,
         ftMonths: isMixed ? toInt(ft[p.id]) : null,
         ptMonths: isMixed ? toInt(pt[p.id]) : null,
@@ -223,7 +223,7 @@ export function SubsidyClient({
   // ── 圖片內容（預覽 / 下載 / 列印共用）
   const monthsText = (r: (typeof rows)[number]) =>
     r.category === "MIXED"
-      ? `正 ${r.calc.ftMonths} + 工 ${r.calc.ptMonths}`
+      ? `正 ${r.calc.ftMonths} + 工 ${r.calc.ptMonths}${r.calc.months !== r.calc.baseMonths ? `（${r.calc.months - r.calc.baseMonths > 0 ? "+" : ""}${r.calc.months - r.calc.baseMonths}）` : ""}`
       : r.calc.months !== r.calc.baseMonths
         ? `${r.calc.months}（${r.calc.months - r.calc.baseMonths > 0 ? "+" : ""}${r.calc.months - r.calc.baseMonths}）`
         : String(r.calc.months);
@@ -456,6 +456,8 @@ export function SubsidyClient({
                         <input type="number" min={0} step={1} value={ft[id] ?? ""} onChange={(e) => setFt((m) => ({ ...m, [id]: e.target.value }))} placeholder={String(r.calc.ftMonths)} aria-label={`${r.p.name} 正職月數`} className="input w-16 py-1.5 text-xs" />
                         工讀
                         <input type="number" min={0} step={1} value={pt[id] ?? ""} onChange={(e) => setPt((m) => ({ ...m, [id]: e.target.value }))} placeholder={String(r.calc.ptMonths)} aria-label={`${r.p.name} 工讀月數`} className="input w-16 py-1.5 text-xs" />
+                        調整
+                        <input type="number" step={1} value={adjust[id] ?? ""} onChange={(e) => setAdjust((a) => ({ ...a, [id]: e.target.value }))} placeholder="0" aria-label={`${r.p.name} 年資調整（月）`} title="± 調整總年資（月）；只填正職或工讀其中一邊時，另一邊會自動補足到調整後的總年資" className="input w-16 py-1.5 text-xs" />
                       </div>
                     ) : (
                       <div className="flex items-center gap-1.5 text-xs text-slate-500">
