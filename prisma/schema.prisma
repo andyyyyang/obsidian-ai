@@ -574,6 +574,7 @@ model SeniorityBonusPlan {
   rateFullTime  Float    @default(0)  // 每月補助金額：正職
   ratePartTime  Float    @default(0)  // 每月補助金額：工讀（兼職 / 實習）
   tripCost      Float    @default(0)  // 旅遊金額（每人）；補貼後自付 = 旅遊金額 − 補助
+  installmentCount Int   @default(3)  // 分期付款的預設期數（每月一期）
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -592,6 +593,7 @@ model SeniorityBonusEntry {
   ptMonths     Int?                   // 混合：手動指定的工讀月數；null = 依任職經歷段自動計算
   intent       SubsidyIntent?         // 旅遊意願；null = 尚未回覆
   payment      SubsidyPayment?        // 付費方式；null = 尚未選擇
+  installments Int?                   // 分期期數；null = 用方案預設期數
   note         String?
 
   @@unique([planId, userId])

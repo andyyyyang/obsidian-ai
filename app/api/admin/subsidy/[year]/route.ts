@@ -10,6 +10,7 @@ const months = z.number().int().min(0).max(600).nullable();
 const schema = z.object({
   referenceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   tripCost: z.number().min(0).max(100_000_000),
+  installmentCount: z.number().int().min(1).max(12).default(3),
   rates: z.object({
     FULL_TIME: z.number().min(0).max(10_000_000),
     PART_TIME: z.number().min(0).max(10_000_000),
@@ -25,6 +26,7 @@ const schema = z.object({
         ptMonths: months,
         intent: z.enum(["YES", "NO"]).nullable(),
         payment: z.enum(["ONE_TIME", "INSTALLMENT"]).nullable(),
+        installments: z.number().int().min(1).max(12).nullable().default(null),
         note: z.string().max(200).nullable(),
       }),
     )
@@ -44,12 +46,15 @@ export async function PUT(req: Request, ctx: { params: Promise<{ year: string }>
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "輸入格式有誤" }, { status: 400 });
   }
-  const { referenceDate, tripCost, rates, entries } = parsed.data;
+  const { referenceDate, tripCost, installmentCount, rates, entries } = parsed.data;
   const refDate = parseDateInput(referenceDate);
   if (isNaN(refDate.getTime())) return NextResponse.json({ error: "基準日格式有誤" }, { status: 400 });
 
   // 付費方式只在「參加」時有意義，統一在這裡正規化，避免存進互相矛盾的資料
-  const normalized = entries.map((e) => ({ ...e, payment: e.intent === "YES" ? e.payment : null }));
+  const normalized = entries.map((e) => ({
+    ...e,
+    payment: e.intent === "YES" ? e.payment : null,
+  })).map((e) => ({ ...e, installments: e.payment === "INSTALLMENT" ? e.installments : null }));
   const kept = normalized.filter(
     (e) =>
       e.adjustMonths !== 0 ||
@@ -58,6 +63,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ year: string }>
       e.ptMonths !== null ||
       e.intent !== null ||
       e.payment !== null ||
+      e.installments !== null ||
       (e.note ?? "").trim() !== "",
   );
   const users = await prisma.user.findMany({
@@ -71,8 +77,8 @@ export async function PUT(req: Request, ctx: { params: Promise<{ year: string }>
   await prisma.$transaction(async (tx) => {
     const plan = await tx.seniorityBonusPlan.upsert({
       where: { year },
-      update: { referenceDate: refDate, tripCost, rateFullTime: rates.FULL_TIME, ratePartTime: rates.PART_TIME },
-      create: { year, referenceDate: refDate, tripCost, rateFullTime: rates.FULL_TIME, ratePartTime: rates.PART_TIME },
+      update: { referenceDate: refDate, tripCost, installmentCount, rateFullTime: rates.FULL_TIME, ratePartTime: rates.PART_TIME },
+      create: { year, referenceDate: refDate, tripCost, installmentCount, rateFullTime: rates.FULL_TIME, ratePartTime: rates.PART_TIME },
     });
     await tx.seniorityBonusEntry.deleteMany({ where: { planId: plan.id } });
     if (kept.length > 0) {
@@ -86,6 +92,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ year: string }>
           ptMonths: e.ptMonths,
           intent: e.intent,
           payment: e.payment,
+          installments: e.installments,
           note: (e.note ?? "").trim() || null,
         })),
       });
