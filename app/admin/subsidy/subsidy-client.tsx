@@ -12,6 +12,7 @@ import {
   SUBSIDY_INTENT_LABEL,
   SUBSIDY_PAYMENT_LABEL,
   computeSubsidy,
+  splitInstallments,
   formatSeniority,
   splitSeniorityMonths,
   type SubsidyCategory,
@@ -38,6 +39,7 @@ type Entry = {
   ptMonths: number | null;
   intent: SubsidyIntent | null;
   payment: SubsidyPayment | null;
+  installments: number | null;
   note: string;
 };
 
@@ -54,7 +56,7 @@ export function SubsidyClient({
 }: {
   year: number;
   yearOptions: number[];
-  initial: { referenceDate: string; tripCost: number; rates: { FULL_TIME: number; PART_TIME: number }; saved: boolean };
+  initial: { referenceDate: string; tripCost: number; installmentCount: number; rates: { FULL_TIME: number; PART_TIME: number }; saved: boolean };
   people: Person[];
   entries: Entry[];
 }) {
@@ -70,6 +72,8 @@ export function SubsidyClient({
   const [referenceDate, setReferenceDate] = useState(initial.referenceDate);
   const [rates, setRates] = useState({ FULL_TIME: String(initial.rates.FULL_TIME), PART_TIME: String(initial.rates.PART_TIME) });
   const [tripCost, setTripCost] = useState(initial.tripCost ? String(initial.tripCost) : "");
+  const [instCount, setInstCount] = useState(String(initial.installmentCount));
+  const [insts, setInsts] = useState<Record<string, string>>(() => Object.fromEntries(entries.filter((e) => e.installments !== null).map((e) => [e.userId, String(e.installments)])));
   const [includeResigned, setIncludeResigned] = useState(false);
   const [adjust, setAdjust] = useState<Record<string, string>>(() =>
     Object.fromEntries(entries.filter((e) => e.adjustMonths !== 0).map((e) => [e.userId, String(e.adjustMonths)])),
@@ -80,12 +84,14 @@ export function SubsidyClient({
   const [intent, setIntent] = useState<Record<string, SubsidyIntent | "">>(() => initMap((e) => e.intent));
   const [payment, setPayment] = useState<Record<string, SubsidyPayment | "">>(() => initMap((e) => e.payment));
   const [notes, setNotes] = useState<Record<string, string>>(() => Object.fromEntries(entries.filter((e) => e.note).map((e) => [e.userId, e.note])));
-  const [output, setOutput] = useState<"subsidy" | "intent">("subsidy");
+  const [output, setOutput] = useState<"subsidy" | "intent" | "paid" | "installment">("subsidy");
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
 
   const rateNum = { FULL_TIME: Number(rates.FULL_TIME) || 0, PART_TIME: Number(rates.PART_TIME) || 0 };
   const trip = Math.max(0, Number(tripCost) || 0);
+  const defaultInst = Math.min(12, Math.max(1, Math.trunc(Number(instCount)) || 3));
+  const instOf = (id: string) => Math.min(12, Math.max(1, toInt(insts[id]) ?? defaultInst));
   const refDate = useMemo(() => new Date(`${referenceDate}T00:00:00`), [referenceDate]);
   const validRef = !isNaN(refDate.getTime());
 
@@ -128,6 +134,7 @@ export function SubsidyClient({
         body: JSON.stringify({
           referenceDate,
           tripCost: trip,
+          installmentCount: defaultInst,
           rates: rateNum,
           entries: people.map((p) => {
             const category = override[p.id] || null;
@@ -141,6 +148,7 @@ export function SubsidyClient({
               ptMonths: isMixed ? toInt(pt[p.id]) : null,
               intent: intent[p.id] || null,
               payment: intent[p.id] === "YES" ? payment[p.id] || null : null,
+              installments: intent[p.id] === "YES" && payment[p.id] === "INSTALLMENT" ? toInt(insts[p.id]) : null,
               note: (notes[p.id] ?? "").trim() || null,
             };
           }),
@@ -166,10 +174,63 @@ export function SubsidyClient({
     r.category === "MIXED" ? `${money(rateNum.FULL_TIME)} / ${money(rateNum.PART_TIME)}` : money(rateNum[r.category === "PART_TIME" ? "PART_TIME" : "FULL_TIME"]);
   const dotted = (d: string) => d.replaceAll("-", ".");
 
+  const titleOf = () =>
+    ({ subsidy: `${year} 年度資歷補助`, intent: `${year} 年度旅遊意願表`, paid: `${year} 年度旅遊費用｜一次付清表`, installment: `${year} 年度旅遊費用｜分期付款表` })[output];
+
   function buildSpec(): TableSpec {
+    if (output === "paid") {
+      const list = rows.filter((r) => intent[r.p.id] === "YES" && payment[r.p.id] === "ONE_TIME");
+      return {
+        title: titleOf(),
+        subtitle: `選擇一次付清者　·　共 ${list.length} 人　·　應收合計 ${money(list.reduce((t, r) => t + r.calc.payable, 0))}　·　付款後請勾選「已付清」並填寫日期`,
+        columns: [
+          { title: "姓名", width: 140 },
+          { title: "旅遊金額", width: 120 },
+          { title: "公司補助", width: 120 },
+          { title: "應付金額", width: 130 },
+          { title: "已付清", width: 130 },
+          { title: "付款日期", width: 190 },
+          { title: "收款簽名", width: 240 },
+        ],
+        boldColumns: [0, 3],
+        rowHeight: 60,
+        rows: list.map((r) => ({
+          muted: !r.p.active,
+          cells: [r.p.active ? r.p.name : `${r.p.name}（離職）`, trip ? money(trip) : "—", trip ? money(r.calc.subsidy) : "—", trip ? money(r.calc.payable) : "—", { boxes: [{ label: "已付清", checked: false }] }, "", ""],
+        })),
+        total: ["合計", "", "", money(list.reduce((t, r) => t + r.calc.payable, 0)), "", "", ""],
+      };
+    }
+    if (output === "installment") {
+      const list = rows.filter((r) => intent[r.p.id] === "YES" && payment[r.p.id] === "INSTALLMENT");
+      const maxN = Math.max(1, ...list.map((r) => instOf(r.p.id)));
+      const plans = list.map((r) => splitInstallments(r.calc.payable, instOf(r.p.id)));
+      return {
+        title: titleOf(),
+        subtitle: `選擇分期者　·　共 ${list.length} 人　·　每月一期，餘數分攤在前面幾期　·　每期繳款後請勾選`,
+        columns: [
+          { title: "姓名", width: 130 },
+          { title: "應付總額", width: 120 },
+          { title: "期數", width: 70 },
+          ...Array.from({ length: maxN }, (_, i) => ({ title: `第 ${i + 1} 期`, width: 125 })),
+        ],
+        boldColumns: [0, 1],
+        rowHeight: 60,
+        rows: list.map((r, idx) => ({
+          muted: !r.p.active,
+          cells: [
+            r.p.active ? r.p.name : `${r.p.name}（離職）`,
+            trip ? money(r.calc.payable) : "—",
+            String(plans[idx].length),
+            ...Array.from({ length: maxN }, (_, i) => (i < plans[idx].length ? { boxes: [{ label: money(plans[idx][i]), checked: false }] } : "")),
+          ],
+        })),
+        total: ["合計", money(list.reduce((t, r) => t + r.calc.payable, 0)), "", ...Array.from({ length: maxN }, (_, i) => money(plans.reduce((t, p) => t + (p[i] ?? 0), 0)))],
+      };
+    }
     if (output === "intent") {
       return {
-        title: `${year} 年度旅遊意願表`,
+        title: titleOf(),
         subtitle: `旅遊金額 ${trip ? money(trip) : "—"}　·　請勾選是否參加；確定參加者請選擇付費方式（一次付清或分期）並簽名`,
         columns: [
           { title: "姓名", width: 130 },
@@ -231,7 +292,7 @@ export function SubsidyClient({
     };
   }
   const canvas = () => renderTable(buildSpec());
-  const filename = output === "intent" ? `trip-intent-${year}.png` : `seniority-subsidy-${year}.png`;
+  const filename = `${{ subsidy: "seniority-subsidy", intent: "trip-intent", paid: "trip-paid", installment: "trip-installment" }[output]}-${year}.png`;
 
   async function download() {
     if (!validRef) return toast.error("請填寫正確的計算基準日");
@@ -276,6 +337,9 @@ export function SubsidyClient({
           </Field>
           <Field label="工讀：每月補助金額（元）">
             <input type="number" inputMode="decimal" min={0} value={rates.PART_TIME} onChange={(e) => setRates((r) => ({ ...r, PART_TIME: e.target.value }))} aria-label="工讀每月補助金額" className="input" />
+          </Field>
+          <Field label="分期付款預設期數（每月一期）">
+            <input type="number" inputMode="numeric" min={1} max={12} value={instCount} onChange={(e) => setInstCount(e.target.value)} aria-label="分期預設期數" className="input" />
           </Field>
           <Field label="旅遊金額（改期後，每人，元）">
             <input type="number" inputMode="decimal" min={0} value={tripCost} onChange={(e) => setTripCost(e.target.value)} placeholder="例如 27000" aria-label="旅遊金額" className="input" />
@@ -328,9 +392,9 @@ export function SubsidyClient({
                     {mixed ? (
                       <div className="flex items-center gap-1.5 text-xs text-slate-500">
                         正職
-                        <input type="number" min={0} step={1} value={ft[id] ?? ""} onChange={(e) => setFt((m) => ({ ...m, [id]: e.target.value }))} placeholder={String(r.auto.fullTime || r.calc.ftMonths)} aria-label={`${r.p.name} 正職月數`} className="input w-16 py-1.5 text-xs" />
+                        <input type="number" min={0} step={1} value={ft[id] ?? ""} onChange={(e) => setFt((m) => ({ ...m, [id]: e.target.value }))} placeholder={String(r.calc.ftMonths)} aria-label={`${r.p.name} 正職月數`} className="input w-16 py-1.5 text-xs" />
                         工讀
-                        <input type="number" min={0} step={1} value={pt[id] ?? ""} onChange={(e) => setPt((m) => ({ ...m, [id]: e.target.value }))} placeholder={String(r.auto.partTime)} aria-label={`${r.p.name} 工讀月數`} className="input w-16 py-1.5 text-xs" />
+                        <input type="number" min={0} step={1} value={pt[id] ?? ""} onChange={(e) => setPt((m) => ({ ...m, [id]: e.target.value }))} placeholder={String(r.calc.ptMonths)} aria-label={`${r.p.name} 工讀月數`} className="input w-16 py-1.5 text-xs" />
                       </div>
                     ) : (
                       <div className="flex items-center gap-1.5 text-xs text-slate-500">
@@ -363,6 +427,12 @@ export function SubsidyClient({
                       <option value="ONE_TIME">{SUBSIDY_PAYMENT_LABEL.ONE_TIME}</option>
                       <option value="INSTALLMENT">{SUBSIDY_PAYMENT_LABEL.INSTALLMENT}</option>
                     </select>
+                    {intent[id] === "YES" && payment[id] === "INSTALLMENT" && (
+                      <span className="ml-1.5 inline-flex items-center gap-1 text-xs text-slate-500">
+                        <input type="number" min={1} max={12} step={1} value={insts[id] ?? ""} onChange={(e) => setInsts((m) => ({ ...m, [id]: e.target.value }))} placeholder={String(defaultInst)} aria-label={`${r.p.name} 分期期數`} className="input w-14 py-1.5 text-xs" />
+                        期
+                      </span>
+                    )}
                   </td>
                   <td className="px-3 py-2.5">
                     <input value={notes[id] ?? ""} onChange={(e) => setNotes((n) => ({ ...n, [id]: e.target.value }))} maxLength={200} aria-label={`${r.p.name} 備註`} placeholder="（選填）" className="input min-w-[10rem] py-1.5 text-xs" />
@@ -398,6 +468,8 @@ export function SubsidyClient({
             [
               ["subsidy", "補助表"],
               ["intent", "旅遊意願表"],
+              ["paid", "已付清表"],
+              ["installment", "分期付款表"],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -429,9 +501,9 @@ export function SubsidyClient({
       </div>
 
       <Dialog open={preview !== null} onClose={() => setPreview(null)} variant="center" maxWidth="xl" className="sm:max-w-3xl">
-        <DialogHeader title={output === "intent" ? `${year} 年度旅遊意願表` : `${year} 年度資歷補助`} subtitle="這張圖就是下載與列印的內容" onClose={() => setPreview(null)} />
+        <DialogHeader title={titleOf()} subtitle="這張圖就是下載與列印的內容" onClose={() => setPreview(null)} />
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {preview && <img src={preview} alt={output === "intent" ? `${year} 年度旅遊意願表` : `${year} 年度資歷補助`} className="w-full rounded-xl border border-slate-200" />}
+        {preview && <img src={preview} alt={titleOf()} className="w-full rounded-xl border border-slate-200" />}
       </Dialog>
     </div>
   );

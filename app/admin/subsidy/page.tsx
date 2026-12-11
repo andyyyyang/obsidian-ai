@@ -63,6 +63,7 @@ export default async function SubsidyPage({ searchParams }: { searchParams: Prom
         initial={{
           referenceDate: plan ? format(plan.referenceDate, "yyyy-MM-dd") : `${year}-01-01`,
           tripCost: plan?.tripCost ?? 0,
+          installmentCount: plan?.installmentCount ?? 3,
           rates: {
             FULL_TIME: plan?.rateFullTime ?? DEFAULT_RATE,
             PART_TIME: plan?.ratePartTime ?? DEFAULT_RATE,
@@ -90,6 +91,7 @@ export default async function SubsidyPage({ searchParams }: { searchParams: Prom
           ptMonths: e.ptMonths,
           intent: e.intent,
           payment: e.payment,
+          installments: e.installments,
           note: e.note ?? "",
         }))}
       />

@@ -113,11 +113,21 @@ export function computeSubsidy(i: SubsidyInput): SubsidyResult {
   let ftMonths = 0;
   let ptMonths = 0;
   if (i.category === "MIXED") {
-    const auto = splitSeniorityMonths(i.periods, i.hireDate, i.referenceDate);
-    // 沒有任何經歷段可拆時，整段年資視為正職，避免算出 0
-    const fallback = auto.fullTime + auto.partTime === 0 ? { fullTime: baseMonths, partTime: 0 } : auto;
-    ftMonths = Math.max(0, i.ftOverride ?? fallback.fullTime);
-    ptMonths = Math.max(0, i.ptOverride ?? fallback.partTime);
+    if (i.ftOverride !== null && i.ptOverride === null) {
+      // 只指定正職月數：工讀 = 總年資 − 正職
+      ftMonths = Math.max(0, i.ftOverride);
+      ptMonths = Math.max(0, baseMonths - ftMonths);
+    } else if (i.ptOverride !== null && i.ftOverride === null) {
+      // 只指定工讀月數：正職 = 總年資 − 工讀
+      ptMonths = Math.max(0, i.ptOverride);
+      ftMonths = Math.max(0, baseMonths - ptMonths);
+    } else {
+      const auto = splitSeniorityMonths(i.periods, i.hireDate, i.referenceDate);
+      // 沒有任何經歷段可拆時，整段年資視為正職，避免算出 0
+      const fallback = auto.fullTime + auto.partTime === 0 ? { fullTime: baseMonths, partTime: 0 } : auto;
+      ftMonths = Math.max(0, i.ftOverride ?? fallback.fullTime);
+      ptMonths = Math.max(0, i.ptOverride ?? fallback.partTime);
+    }
   } else {
     const months = Math.max(0, baseMonths + i.adjustMonths);
     if (i.category === "PART_TIME") ptMonths = months;
@@ -134,4 +144,13 @@ export function computeSubsidy(i: SubsidyInput): SubsidyResult {
     subsidy,
     payable: Math.max(0, i.tripCost) - subsidy,
   };
+}
+
+/** 把自付金額平均分成 n 期（整數元）；餘數分攤在最前面幾期，加總一定等於總額。 */
+export function splitInstallments(total: number, n: number): number[] {
+  const count = Math.max(1, Math.trunc(n));
+  const t = Math.max(0, Math.round(total));
+  const base = Math.floor(t / count);
+  const extra = t - base * count;
+  return Array.from({ length: count }, (_, i) => base + (i < extra ? 1 : 0));
 }
