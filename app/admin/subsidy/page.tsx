@@ -37,6 +37,7 @@ export default async function SubsidyPage({ searchParams }: { searchParams: Prom
         employeeNo: true,
         name: true,
         hireDate: true,
+        department: true,
         active: true,
         employmentType: true,
         employmentPeriods: { select: { type: true, startDate: true, endDate: true }, orderBy: { startDate: "asc" } },
@@ -75,6 +76,7 @@ export default async function SubsidyPage({ searchParams }: { searchParams: Prom
           name: u.name,
           employeeNo: u.employeeNo,
           hireDate: format(u.hireDate, "yyyy-MM-dd"),
+          department: u.department ?? "",
           active: u.active,
           autoCategory: autoSubsidyCategory(u.employmentType, u.employmentPeriods.map((p) => p.type)),
           periods: u.employmentPeriods.map((p) => ({
