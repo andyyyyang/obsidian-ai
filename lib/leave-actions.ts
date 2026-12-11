@@ -3,6 +3,7 @@ import { LeaveStatus, type HalfDayPeriod } from "@prisma/client";
 import { isAfter, isBefore, startOfDay } from "date-fns";
 import { countLeaveDays } from "@/lib/leave";
 import { anchorSelect, resolveCycle } from "@/lib/cycle";
+import { annualLeaveEligible } from "@/lib/eligibility";
 import { getBalance } from "@/lib/balance";
 
 export type CreateLeaveInput = {
@@ -55,10 +56,10 @@ export async function validateLeaveRequest(
   // 取得使用者到職日，計算本年度週年期
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { annualLeaveEnabled: true, ...anchorSelect },
+    select: { employmentType: true, annualLeaveOverride: true, ...anchorSelect },
   });
   if (!user) return { ok: false, error: "查無使用者" };
-  if (!user.annualLeaveEnabled) {
+  if (!annualLeaveEligible(user)) {
     return { ok: false, error: "您目前的職位不享有特休，無法申請。如需開通請聯絡 HR。" };
   }
 

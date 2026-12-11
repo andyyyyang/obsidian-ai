@@ -62,6 +62,13 @@ export function SubordinateRow({
             </span>
           )}
         </div>
+        {row.leaveException && (
+          <div className="mt-0.5">
+            <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+              {row.leaveException === "ON" ? "手動享有特休" : "手動不享有特休"}
+            </span>
+          </div>
+        )}
         <div className="mt-0.5 truncate text-xs text-slate-500">
           {row.department ?? "—"} · {row.jobTitle ?? "—"} · 到職 {format(new Date(row.hireDate), "yyyy-MM-dd")}
         </div>

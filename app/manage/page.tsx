@@ -2,6 +2,7 @@ import { LeaveStatus } from "@prisma/client";
 import { requireStaffPage } from "@/lib/guards";
 import { prisma } from "@/lib/prisma";
 import { computeStandings, standingSelect } from "@/lib/standings";
+import { eligibilityException } from "@/lib/eligibility";
 import Link from "next/link";
 import { GlassCard } from "@/components/glass-card";
 import { Button } from "@/components/ui/button";
@@ -75,7 +76,8 @@ export default async function ManageHome({
       employmentType: u.employmentType,
       hireDate: u.hireDate.toISOString(),
       active: u.active,
-      annualLeaveEnabled: u.annualLeaveEnabled,
+      annualLeaveEnabled: bal.annualLeaveEnabled,
+      leaveException: isAdmin ? eligibilityException(u) : null,
       archivedAt: u.archivedAt?.toISOString() ?? null,
       balance: {
         entitlement: bal.entitlement,

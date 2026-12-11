@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Check, Clock, CreditCard, Lock, Mail } from "lucide-react";
 import { BriefcaseIcon, UserIcon } from "@/components/icons/glass-icons";
+import type { EmploymentType } from "@prisma/client";
+import { annualLeaveEligible, EMPLOYMENT_TYPE_LABEL } from "@/lib/eligibility";
 import { toast } from "sonner";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { EmploymentPeriods } from "./employment-periods";
@@ -29,7 +31,8 @@ type UserState = {
   jobTitle: string;
   employmentType: string;
   managerId: string;
-  annualLeaveEnabled: boolean;
+  /** HR 的人工指定；null = 依雇用類型 */
+  annualLeaveOverride: boolean | null;
 };
 
 type ProfileState = {
@@ -87,7 +90,7 @@ export function EditUserForm({
         jobTitle: user.jobTitle || null,
         employmentType: user.employmentType,
         managerId: user.managerId || null,
-        annualLeaveEnabled: user.annualLeaveEnabled,
+        annualLeaveOverride: user.annualLeaveOverride,
         profile: {
           chineseName: profile.chineseName || null,
           englishName: profile.englishName || null,
@@ -168,17 +171,24 @@ export function EditUserForm({
           <Field label="部門"><input value={user.department} onChange={(e) => setU("department", e.target.value)} className="input" /></Field>
           <Field label="職稱"><input value={user.jobTitle} onChange={(e) => setU("jobTitle", e.target.value)} className="input" /></Field>
           <Field label="特休資格">
-            <label className="inline-flex items-center gap-2 text-sm py-2.5">
-              <input
-                type="checkbox"
-                checked={user.annualLeaveEnabled}
-                onChange={(e) => setU("annualLeaveEnabled", e.target.checked)}
-                className="h-4 w-4 rounded accent-ios-blue"
-              />
-              享有特休（請假申請、餘額計算啟用）
-            </label>
+            <select
+              value={user.annualLeaveOverride === null ? "" : user.annualLeaveOverride ? "ON" : "OFF"}
+              onChange={(e) => setU("annualLeaveOverride", e.target.value === "" ? null : e.target.value === "ON")}
+              className="input"
+            >
+              <option value="">依雇用類型（預設）</option>
+              <option value="ON">強制享有特休</option>
+              <option value="OFF">強制不享有特休</option>
+            </select>
             <p className="mt-1 text-[11px] text-slate-400">
-              預設正職享有、其他類型不享有；可手動開啟（例如長期工讀生）
+              目前結果：
+              <strong className={annualLeaveEligible({ employmentType: user.employmentType as EmploymentType, annualLeaveOverride: user.annualLeaveOverride }) ? "text-emerald-600" : "text-slate-600"}>
+                {annualLeaveEligible({ employmentType: user.employmentType as EmploymentType, annualLeaveOverride: user.annualLeaveOverride }) ? "享有特休" : "不享有特休"}
+              </strong>
+              {user.annualLeaveOverride === null
+                ? `（雇用類型「${EMPLOYMENT_TYPE_LABEL[user.employmentType as EmploymentType]}」→ 依預設：正職享有、其他不享有）`
+                : "（HR 手動指定，不隨雇用類型變動）"}
+              。選「依雇用類型」時，改雇用類型會自動跟著變。
             </p>
           </Field>
         </Grid>

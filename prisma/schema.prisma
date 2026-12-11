@@ -28,7 +28,7 @@ model User {
   jobTitle      String?                      // 職稱
   employmentType EmploymentType @default(FULL_TIME)
   active        Boolean  @default(true)
-  annualLeaveEnabled Boolean @default(true)   // 是否享有特休（非正職預設關閉，HR 可手動勾選開啟）
+  annualLeaveOverride Boolean?                // 特休資格的人工指定；null = 依雇用類型（正職享有，其他不享有）；true / false = HR 明確指定例外
   cycleAnchorDate DateTime?                  // HR 手動指定的特休週期起算日；NULL = 依到職日 / 年資自動推算
   subsidyAccess Boolean  @default(false)      // 可查看 / 編輯「資歷補助」；預設誰都沒有，由第一位確認的 HR 設定
   archivedAt    DateTime?                    // 歸檔時間，NULL = 未歸檔；歸檔員工不顯示在主列表，可供事後永久刪除

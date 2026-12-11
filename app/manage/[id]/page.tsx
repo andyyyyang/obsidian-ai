@@ -6,6 +6,8 @@ import { prisma } from "@/lib/prisma";
 import { requireStaffPage } from "@/lib/guards";
 import { decryptPII } from "@/lib/crypto";
 import { computeStandings } from "@/lib/standings";
+import { annualLeaveEligible, eligibilityException } from "@/lib/eligibility";
+import { EligibilityNote } from "./eligibility-note";
 import { seniorityAnchor } from "@/lib/cycle";
 import { getCurrentAnniversaryYear } from "@/lib/leave";
 import { formatService } from "@/lib/service";
@@ -70,6 +72,7 @@ export default async function StaffPage({
   // 餘額與上一週期折發用同一批資料，只算這一個人（不再為了找一個人而算全公司的折發）
   const now = new Date();
   const { balance, payout: myPayout } = (await computeStandings([user], now)).get(id)!;
+  const eligible = annualLeaveEligible(user);
   const adjustments = balance.year
     ? allAdjustments.filter((a) => a.anniversaryYearStart.getTime() === balance.year!.start.getTime())
     : [];
@@ -107,10 +110,17 @@ export default async function StaffPage({
     <div className="space-y-5">
       <GlassCard variant="strong" className="p-6">
         <div className="mb-3 text-sm font-semibold text-slate-900">本年度特休</div>
+        {isAdmin && eligibilityException(user) && (
+          <EligibilityNote
+            userId={user.id}
+            exception={eligibilityException(user)!}
+            typeLabel={empLabels[user.employmentType] ?? user.employmentType}
+          />
+        )}
         {!balance.annualLeaveEnabled ? (
           <p className="text-sm text-slate-500">
             此員工目前不享有特休（{empLabels[user.employmentType] ?? user.employmentType}）。
-            {isAdmin && "可在「資料」分頁勾選「享有特休」開啟。"}
+            {isAdmin && "可在「資料」分頁的「特休資格」改為強制享有。"}
           </p>
         ) : !balance.year ? (
           <p className="text-sm text-slate-500">
@@ -186,7 +196,7 @@ export default async function StaffPage({
       {isAdmin && (
         <CycleCard
           userId={user.id}
-          annualLeaveEnabled={user.annualLeaveEnabled}
+          annualLeaveEnabled={eligible}
           override={override}
           autoCycle={base ? { start: base.start.toISOString(), end: base.end.toISOString() } : null}
           seniority={base ? { entitlement: base.entitlement, label: `年資 ${formatService(seniorityDays)}` } : null}
@@ -244,7 +254,7 @@ export default async function StaffPage({
         jobTitle: user.jobTitle ?? "",
         employmentType: user.employmentType,
         managerId: user.manager?.id ?? "",
-        annualLeaveEnabled: user.annualLeaveEnabled,
+        annualLeaveOverride: user.annualLeaveOverride,
       }}
       profile={{
         chineseName: user.profile?.chineseName ?? "",
