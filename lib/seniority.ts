@@ -113,20 +113,26 @@ export function computeSubsidy(i: SubsidyInput): SubsidyResult {
   let ftMonths = 0;
   let ptMonths = 0;
   if (i.category === "MIXED") {
+    // 混合也能 ± 調整總年資；正職 / 工讀的拆分都以「調整後的總年資」為準
+    const total = Math.max(0, baseMonths + i.adjustMonths);
     if (i.ftOverride !== null && i.ptOverride === null) {
       // 只指定正職月數：工讀 = 總年資 − 正職
       ftMonths = Math.max(0, i.ftOverride);
-      ptMonths = Math.max(0, baseMonths - ftMonths);
+      ptMonths = Math.max(0, total - ftMonths);
     } else if (i.ptOverride !== null && i.ftOverride === null) {
       // 只指定工讀月數：正職 = 總年資 − 工讀
       ptMonths = Math.max(0, i.ptOverride);
-      ftMonths = Math.max(0, baseMonths - ptMonths);
+      ftMonths = Math.max(0, total - ptMonths);
+    } else if (i.ftOverride !== null && i.ptOverride !== null) {
+      // 兩邊都手動指定：各用各的
+      ftMonths = Math.max(0, i.ftOverride);
+      ptMonths = Math.max(0, i.ptOverride);
     } else {
-      // 自動：正職月數取自任職經歷段；工讀 = 總年資 − 正職（總年資永遠 = 正職 + 工讀，不會有月份被漏掉）
+      // 自動：正職月數取自任職經歷段（不超過總年資）；工讀 = 總年資 − 正職，總年資永遠 = 正職 + 工讀
       const auto = splitSeniorityMonths(i.periods, i.hireDate, i.referenceDate);
       const hasPeriods = auto.fullTime + auto.partTime > 0;
-      ftMonths = Math.max(0, i.ftOverride ?? (hasPeriods ? auto.fullTime : baseMonths));
-      ptMonths = Math.max(0, i.ptOverride ?? baseMonths - ftMonths);
+      ftMonths = Math.min(total, hasPeriods ? auto.fullTime : total);
+      ptMonths = total - ftMonths;
     }
   } else {
     const months = Math.max(0, baseMonths + i.adjustMonths);
