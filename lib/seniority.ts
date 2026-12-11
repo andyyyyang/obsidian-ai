@@ -122,11 +122,11 @@ export function computeSubsidy(i: SubsidyInput): SubsidyResult {
       ptMonths = Math.max(0, i.ptOverride);
       ftMonths = Math.max(0, baseMonths - ptMonths);
     } else {
+      // 自動：正職月數取自任職經歷段；工讀 = 總年資 − 正職（總年資永遠 = 正職 + 工讀，不會有月份被漏掉）
       const auto = splitSeniorityMonths(i.periods, i.hireDate, i.referenceDate);
-      // 沒有任何經歷段可拆時，整段年資視為正職，避免算出 0
-      const fallback = auto.fullTime + auto.partTime === 0 ? { fullTime: baseMonths, partTime: 0 } : auto;
-      ftMonths = Math.max(0, i.ftOverride ?? fallback.fullTime);
-      ptMonths = Math.max(0, i.ptOverride ?? fallback.partTime);
+      const hasPeriods = auto.fullTime + auto.partTime > 0;
+      ftMonths = Math.max(0, i.ftOverride ?? (hasPeriods ? auto.fullTime : baseMonths));
+      ptMonths = Math.max(0, i.ptOverride ?? baseMonths - ftMonths);
     }
   } else {
     const months = Math.max(0, baseMonths + i.adjustMonths);
