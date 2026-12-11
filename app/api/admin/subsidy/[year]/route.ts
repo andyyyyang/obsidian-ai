@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/session";
+import { subsidyApiUser } from "@/lib/subsidy-access";
 import { logAudit, parseDateInput } from "@/lib/leave-actions";
 
 export const dynamic = "force-dynamic";
@@ -33,9 +33,8 @@ const schema = z.object({
 
 /** 儲存某年度的資歷補助設定（基準日、三種類別的每月補助金額、每人類別 / 調整 / 備註）。僅 HR。 */
 export async function PUT(req: Request, ctx: { params: Promise<{ year: string }> }) {
-  const session = await getSession();
-  if (!session.userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (session.role !== "ADMIN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const actorId = await subsidyApiUser();
+  if (!actorId) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const year = Number((await ctx.params).year);
   if (!Number.isInteger(year) || year < 2000 || year > 2100) {
@@ -93,7 +92,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ year: string }>
     }
   });
 
-  await logAudit(session.userId, "SUBSIDY_SAVED", "SeniorityBonusPlan", String(year), {
+  await logAudit(actorId, "SUBSIDY_SAVED", "SeniorityBonusPlan", String(year), {
     referenceDate,
     tripCost,
     rates,

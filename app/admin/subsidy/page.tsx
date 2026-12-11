@@ -1,9 +1,11 @@
 import { format } from "date-fns";
 import { prisma } from "@/lib/prisma";
-import { requireAdminPage } from "@/lib/guards";
+import { requireSubsidyPage } from "@/lib/subsidy-access";
 import { PageHeader } from "@/components/page-header";
 import { autoSubsidyCategory } from "@/lib/seniority";
 import { SubsidyClient } from "./subsidy-client";
+import { ClaimCard } from "./claim-card";
+import { AccessCard } from "./access-card";
 
 export const dynamic = "force-dynamic";
 
@@ -11,12 +13,21 @@ export const dynamic = "force-dynamic";
 const DEFAULT_RATE = 500;
 
 export default async function SubsidyPage({ searchParams }: { searchParams: Promise<{ year?: string }> }) {
-  await requireAdminPage();
+  // 必須在任何資料查詢之前：沒有權限 → 404；還沒有人設定 → 只顯示認領畫面（不查任何補助資料）
+  const { userId, mode } = await requireSubsidyPage();
+  if (mode === "claim") {
+    return (
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+        <PageHeader title="資歷補助" subtitle="這一頁預設鎖定，需要先指定誰可以查看。" back={{ href: "/manage", label: "回員工總覽" }} />
+        <ClaimCard />
+      </main>
+    );
+  }
   const thisYear = new Date().getFullYear();
   const requested = Number((await searchParams).year);
   const year = Number.isInteger(requested) && requested >= 2000 && requested <= 2100 ? requested : thisYear;
 
-  const [plan, users] = await Promise.all([
+  const [plan, users, admins] = await Promise.all([
     prisma.seniorityBonusPlan.findUnique({ where: { year }, include: { entries: true } }),
     prisma.user.findMany({
       where: { archivedAt: null },
@@ -30,6 +41,11 @@ export default async function SubsidyPage({ searchParams }: { searchParams: Prom
         employmentType: true,
         employmentPeriods: { select: { type: true, startDate: true, endDate: true }, orderBy: { startDate: "asc" } },
       },
+    }),
+    prisma.user.findMany({
+      where: { role: "ADMIN", active: true },
+      orderBy: { employeeNo: "asc" },
+      select: { id: true, name: true, employeeNo: true, subsidyAccess: true },
     }),
   ]);
 
@@ -77,6 +93,9 @@ export default async function SubsidyPage({ searchParams }: { searchParams: Prom
           note: e.note ?? "",
         }))}
       />
+      <div className="mt-6">
+        <AccessCard admins={admins.map((a) => ({ id: a.id, name: a.name, employeeNo: a.employeeNo, allowed: a.subsidyAccess, isMe: a.id === userId }))} />
+      </div>
     </main>
   );
 }
