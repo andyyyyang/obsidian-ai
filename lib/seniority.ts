@@ -43,4 +43,95 @@ export function autoSubsidyCategory(
   return hasPart ? "PART_TIME" : "FULL_TIME";
 }
 
-export type SubsidyRates = Record<SubsidyCategory, number>;
+/** 只有正職、工讀兩種金額；混合的人依各自的月數分別乘上這兩個金額 */
+export type SubsidyRates = { FULL_TIME: number; PART_TIME: number };
+
+export type SubsidyIntent = "YES" | "NO";
+export type SubsidyPayment = "ONE_TIME" | "INSTALLMENT";
+export const SUBSIDY_INTENT_LABEL: Record<SubsidyIntent, string> = { YES: "參加", NO: "不參加" };
+export const SUBSIDY_PAYMENT_LABEL: Record<SubsidyPayment, string> = { ONE_TIME: "一次付清", INSTALLMENT: "分期" };
+
+export type SubsidyPeriod = { type: string; startDate: string; endDate: string | null }; // yyyy-MM-dd
+
+const day = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00`);
+const isPartType = (t: string) => t === "PART_TIME" || t === "INTERN";
+
+/**
+ * 依任職經歷段，把到基準日為止的年資拆成「正職月數」與「工讀月數」。
+ * 每段先裁在「到職日 ~ 基準日」內（結束日含當天），再各自取完整月數後加總；
+ * 經歷段之間的空窗不計入。工讀 = 兼職 / 實習，其餘（正職、約聘）算正職。
+ */
+export function splitSeniorityMonths(
+  periods: SubsidyPeriod[],
+  hireDate: Date,
+  referenceDate: Date,
+): { fullTime: number; partTime: number } {
+  let fullTime = 0;
+  let partTime = 0;
+  for (const p of periods) {
+    const start = day(p.startDate) > hireDate ? day(p.startDate) : hireDate;
+    const endIncl = p.endDate ? new Date(day(p.endDate).getTime() + 86_400_000) : referenceDate;
+    const end = endIncl < referenceDate ? endIncl : referenceDate;
+    if (end <= start) continue;
+    const m = differenceInMonths(end, start);
+    if (isPartType(p.type)) partTime += m;
+    else fullTime += m;
+  }
+  return { fullTime, partTime };
+}
+
+export type SubsidyInput = {
+  category: SubsidyCategory;
+  hireDate: Date;
+  referenceDate: Date;
+  periods: SubsidyPeriod[];
+  adjustMonths: number; // 非混合：年資調整（月）
+  ftOverride: number | null; // 混合：手動正職月數
+  ptOverride: number | null; // 混合：手動工讀月數
+  rates: SubsidyRates;
+  tripCost: number;
+};
+
+export type SubsidyResult = {
+  baseMonths: number; // 到職日到基準日的完整月數
+  ftMonths: number; // 計入正職金額的月數（混合：正職段；正職類：全部；工讀類：0）
+  ptMonths: number; // 計入工讀金額的月數
+  months: number; // 計算月數合計
+  bonus: number; // 補助獎金（未封頂）
+  subsidy: number; // 實際補助 = min(補助獎金, 旅遊金額)
+  payable: number; // 補貼後自付 = 旅遊金額 − 實際補助
+};
+
+/**
+ * 單一員工的補助計算（頁面、圖片、測試共用）：
+ * - 正職 / 工讀：計算月數（年資 ± 調整）× 該類別金額
+ * - 混合：正職月數 × 正職金額 + 工讀月數 × 工讀金額（月數由經歷段自動算出，可手動改）
+ * - 實際補助不會超過旅遊金額（超過即全額補助）
+ */
+export function computeSubsidy(i: SubsidyInput): SubsidyResult {
+  const baseMonths = seniorityMonths(i.hireDate, i.referenceDate);
+  let ftMonths = 0;
+  let ptMonths = 0;
+  if (i.category === "MIXED") {
+    const auto = splitSeniorityMonths(i.periods, i.hireDate, i.referenceDate);
+    // 沒有任何經歷段可拆時，整段年資視為正職，避免算出 0
+    const fallback = auto.fullTime + auto.partTime === 0 ? { fullTime: baseMonths, partTime: 0 } : auto;
+    ftMonths = Math.max(0, i.ftOverride ?? fallback.fullTime);
+    ptMonths = Math.max(0, i.ptOverride ?? fallback.partTime);
+  } else {
+    const months = Math.max(0, baseMonths + i.adjustMonths);
+    if (i.category === "PART_TIME") ptMonths = months;
+    else ftMonths = months;
+  }
+  const bonus = ftMonths * i.rates.FULL_TIME + ptMonths * i.rates.PART_TIME;
+  const subsidy = Math.min(bonus, Math.max(0, i.tripCost));
+  return {
+    baseMonths,
+    ftMonths,
+    ptMonths,
+    months: ftMonths + ptMonths,
+    bonus,
+    subsidy,
+    payable: Math.max(0, i.tripCost) - subsidy,
+  };
+}

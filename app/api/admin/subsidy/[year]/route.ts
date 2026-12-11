@@ -6,20 +6,25 @@ import { logAudit, parseDateInput } from "@/lib/leave-actions";
 
 export const dynamic = "force-dynamic";
 
+const months = z.number().int().min(0).max(600).nullable();
 const schema = z.object({
   referenceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  tripCost: z.number().min(0).max(100_000_000),
   rates: z.object({
     FULL_TIME: z.number().min(0).max(10_000_000),
     PART_TIME: z.number().min(0).max(10_000_000),
-    MIXED: z.number().min(0).max(10_000_000),
   }),
-  // 只送有調整或備註的人；沒送的人視為「無調整、無備註」
+  // 只送有任何設定的人；沒送的人視為全部預設
   entries: z
     .array(
       z.object({
         userId: z.string().min(1),
         adjustMonths: z.number().int().min(-600).max(600),
         category: z.enum(["FULL_TIME", "PART_TIME", "MIXED"]).nullable(),
+        ftMonths: months,
+        ptMonths: months,
+        intent: z.enum(["YES", "NO"]).nullable(),
+        payment: z.enum(["ONE_TIME", "INSTALLMENT"]).nullable(),
         note: z.string().max(200).nullable(),
       }),
     )
@@ -40,11 +45,22 @@ export async function PUT(req: Request, ctx: { params: Promise<{ year: string }>
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "輸入格式有誤" }, { status: 400 });
   }
-  const { referenceDate, rates, entries } = parsed.data;
+  const { referenceDate, tripCost, rates, entries } = parsed.data;
   const refDate = parseDateInput(referenceDate);
   if (isNaN(refDate.getTime())) return NextResponse.json({ error: "基準日格式有誤" }, { status: 400 });
 
-  const kept = entries.filter((e) => e.adjustMonths !== 0 || e.category !== null || (e.note ?? "").trim() !== "");
+  // 付費方式只在「參加」時有意義，統一在這裡正規化，避免存進互相矛盾的資料
+  const normalized = entries.map((e) => ({ ...e, payment: e.intent === "YES" ? e.payment : null }));
+  const kept = normalized.filter(
+    (e) =>
+      e.adjustMonths !== 0 ||
+      e.category !== null ||
+      e.ftMonths !== null ||
+      e.ptMonths !== null ||
+      e.intent !== null ||
+      e.payment !== null ||
+      (e.note ?? "").trim() !== "",
+  );
   const users = await prisma.user.findMany({
     where: { id: { in: kept.map((e) => e.userId) } },
     select: { id: true },
@@ -56,8 +72,8 @@ export async function PUT(req: Request, ctx: { params: Promise<{ year: string }>
   await prisma.$transaction(async (tx) => {
     const plan = await tx.seniorityBonusPlan.upsert({
       where: { year },
-      update: { referenceDate: refDate, rateFullTime: rates.FULL_TIME, ratePartTime: rates.PART_TIME, rateMixed: rates.MIXED },
-      create: { year, referenceDate: refDate, rateFullTime: rates.FULL_TIME, ratePartTime: rates.PART_TIME, rateMixed: rates.MIXED },
+      update: { referenceDate: refDate, tripCost, rateFullTime: rates.FULL_TIME, ratePartTime: rates.PART_TIME },
+      create: { year, referenceDate: refDate, tripCost, rateFullTime: rates.FULL_TIME, ratePartTime: rates.PART_TIME },
     });
     await tx.seniorityBonusEntry.deleteMany({ where: { planId: plan.id } });
     if (kept.length > 0) {
@@ -67,6 +83,10 @@ export async function PUT(req: Request, ctx: { params: Promise<{ year: string }>
           userId: e.userId,
           adjustMonths: e.adjustMonths,
           category: e.category,
+          ftMonths: e.ftMonths,
+          ptMonths: e.ptMonths,
+          intent: e.intent,
+          payment: e.payment,
           note: (e.note ?? "").trim() || null,
         })),
       });
@@ -75,6 +95,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ year: string }>
 
   await logAudit(session.userId, "SUBSIDY_SAVED", "SeniorityBonusPlan", String(year), {
     referenceDate,
+    tripCost,
     rates,
     entries: kept.length,
   });
